@@ -1,10 +1,9 @@
-// Film sound design, synthesised live with Web Audio. Nothing here has a note, chord, scale or beat:
-// every layer is shaped noise, plus one falling sub thump for the explosions.
-//   opening  cave rumble, moving air, breathing inside the helmet
-//   scroll   rock grinding and debris, streaks tearing past
-//   rush     turbulent roar, close pass-bys
-//   impact   crack, blast, sub drop, falling rubble
-//   white    the air is sucked out, then silence
+// Film sound design, synthesised live with Web Audio. Nothing here has a note, chord, scale or beat: every layer is
+// shaped noise.
+//   opening   cave rumble, moving air, breathing inside the helmet
+//   scroll 1  a heavy push of air as we move in, stone shifting
+//   scroll 2  the mountains grind apart, wind builds, his rock passes close overhead
+//   scroll 3  one short rush of air into the white, then silence
 const rand = (a, b) => a + Math.random() * (b - a);
 const step = (a, b, x) => { x = Math.min(1, Math.max(0, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
 
@@ -79,52 +78,39 @@ export class Score {
     if (big) for (let i = 0; i < 5; i++) this.burst({ type: 'highpass', from: rand(1800, 4200), at: at + rand(.03, .5), a: .002, d: rand(.02, .07), vol: .035 * level, pan: pan + rand(-.2, .2), wet: .7 });
   }
 
-  // a streak igniting: air torn open, passing from one side to the other
-  tear(x) {
-    const pan = Math.max(-.9, Math.min(.9, x * .35));
-    this.burst({ from: 5200, to: 380, q: .45, a: .035, d: rand(.45, .75), vol: .34, pan, panTo: -pan * .6, wet: .7 });
-    this.burst({ buf: this.brown, type: 'lowpass', from: 190, to: 45, q: .3, a: .012, d: .55, vol: .75, pan: pan * .4, wet: .5 });
-    for (let i = 0; i < 6; i++) this.burst({ type: 'highpass', from: rand(3000, 7000), at: rand(0, .22), a: .001, d: rand(.008, .03), vol: rand(.03, .10), pan, wet: .3 });
+  // something heavy moving past: [seconds] long, from one side to the other
+  whoosh(sec, vol, from, to) {
+    this.burst({ from: 260, to: 1500, q: .35, a: sec * .55, d: sec * .2, vol: vol * .8, pan: from, panTo: 0, wet: .4 });
+    this.burst({ from: 1700, to: 210, q: .35, at: sec * .55, a: sec * .06, d: sec * .75, vol, pan: 0, panTo: to, wet: .6 });
+    this.burst({ buf: this.brown, type: 'lowpass', from: 210, to: 50, q: .3, a: sec * .4, d: sec * .9, vol: vol * 2.6, pan: from * .3, panTo: to * .3, wet: .5 });
   }
 
-  // something huge going past the lens
-  passby() {
-    const side = Math.random() < .5 ? -1 : 1, d = rand(.28, .6);
-    this.burst({ from: rand(500, 900), to: rand(2200, 4200), q: .4, a: d * .55, d: d * .25, vol: rand(.14, .30), pan: side * .2, panTo: side, wet: .3 });
-    this.burst({ from: rand(1800, 3000), to: 260, q: .4, at: d * .62, a: .02, d: d * 1.1, vol: rand(.12, .26), pan: side, panTo: side * .7, wet: .5 });
+  // the way out: air drawn in, let go, gone
+  exhale() {
+    this.burst({ from: 420, to: 5200, q: .3, a: .38, d: .10, vol: .40, wet: .3 });
+    this.burst({ type: 'lowpass', from: 6000, to: 160, q: .2, at: .40, a: .03, d: 1.3, vol: .42, wet: .9 });
+    this.burst({ buf: this.brown, type: 'lowpass', from: 260, to: 40, q: .3, at: .38, a: .03, d: 1.1, vol: 1.2, wet: .7 });
   }
 
-  impact(size = 1) {
-    const c = this.ctx, t = c.currentTime, v = size;
-    this.burst({ type: 'highpass', from: 2400, a: .001, d: .05, vol: .75 * v, wet: .6 });                                                    // crack
-    this.burst({ type: 'lowpass', from: 5200, to: 90, q: .2, a: .004, d: 1.5 * v + .4, vol: .85 * v, wet: .8, out: this.grit });              // blast
-    this.burst({ buf: this.brown, type: 'lowpass', from: 420, to: 38, q: .3, a: .006, d: 2.6 * v + .4, vol: 2.1 * v, wet: .7, out: this.grit }); // body
-    const o = c.createOscillator(), g = c.createGain(); o.frequency.setValueAtTime(74, t); o.frequency.exponentialRampToValueAtTime(20, t + .85);  // sub thump, always falling
-    g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(1.15 * v, t + .006); g.gain.exponentialRampToValueAtTime(.0005, t + 1.25); o.connect(g).connect(this.grit); o.start(t); o.stop(t + 1.3);
-    for (let i = 0; i < 16 * v; i++) this.stone(rand(.25, .8) * v, rand(.15, 2.4));                                                            // rubble
-  }
-
-  update(p, dt, streaks) {
-    const v = (p - this.last) / Math.max(dt, .001); this.vel += (Math.min(1, Math.abs(v) * 5) - this.vel) * Math.min(1, dt * 5);
+  update(p, dt) {
+    const v = (p - this.last) / Math.max(dt, .001); this.vel += (Math.min(1, Math.abs(v) * 2.2) - this.vel) * Math.min(1, dt * 6);
     if (this.on && this.ctx) {
-      const T = this.ctx.currentTime, set = (a, x, k = .14) => a.setTargetAtTime(x, T, k), moving = this.vel, rock = step(.01, .08, p) * (1 - step(.42, .6, p)), run = step(.22, .84, p), end = 1 - step(.90, .975, p);
+      const T = this.ctx.currentTime, set = (a, x, k = .14) => a.setTargetAtTime(x, T, k), moving = this.vel, open = step(.42, .60, p) * (1 - step(.82, .92, p)), run = step(.40, .85, p), end = 1 - step(.88, 1, p);
       if (Math.random() < dt * .35) this.swellTo = rand(.55, 1.25); this.swell += (this.swellTo - this.swell) * Math.min(1, dt * .5);   // the cave never holds still
-      set(this.rumble.g.gain, (1.15 * this.swell + .55 * rock * moving + .5 * run) * end); set(this.rumble.f.frequency, 105 + 70 * run);
-      set(this.air.g.gain, (.115 * this.swell + .05 * moving) * end); set(this.air.f.frequency, 330 + 260 * this.swell + 700 * run);
-      set(this.grind.g.gain, rock * (.10 + 1.5 * moving) * end, .08); set(this.grind.f.frequency, 150 + 260 * moving, .2);
-      set(this.roar.g.gain, run * (.05 + .10 * run + .26 * moving) * end); set(this.roar.f.frequency, 260 + 6200 * Math.pow(run, 2.4) * (.45 + .55 * moving));
-      set(this.weight.g.gain, run * (.18 + .8 * moving) * end); set(this.weight.f.frequency, 90 + 170 * run);
+      set(this.rumble.g.gain, (1.15 * this.swell + .6 * moving + .4 * run) * end); set(this.rumble.f.frequency, 105 + 60 * run);
+      set(this.air.g.gain, (.115 * this.swell + .06 * moving) * end); set(this.air.f.frequency, 330 + 260 * this.swell + 600 * run);
+      set(this.grind.g.gain, (open * 1.7 + step(.03, .2, p) * (1 - step(.3, .42, p)) * .45) * moving * end, .08); set(this.grind.f.frequency, 150 + 240 * moving, .2);
+      set(this.roar.g.gain, run * (.03 + .20 * moving) * end); set(this.roar.f.frequency, 260 + 2600 * run * moving);
+      set(this.weight.g.gain, run * (.12 + .7 * moving) * end); set(this.weight.f.frequency, 90 + 150 * run);
 
-      const calm = 1 - step(.30, .46, p);
-      if (calm > .02 && T > this.breathAt) { const pace = 1 - .32 * step(.05, .35, p); this.breathe(calm, pace); this.breathAt = T + 3.33 * pace + rand(0, .15); }   // same rhythm as his chest
-      if (Math.random() < dt * (.10 * (1 - run) * end + 13 * rock * moving)) this.stone(.35 + .65 * moving);
-      if (p > this.last) {
-        streaks.forEach((k, i) => { if (i < 12 && this.last < k.on && p >= k.on) this.tear(k.x); });
-        if (p > .4 && p < .9 && Math.random() < dt * 7 * moving) this.passby();
-        if (this.last < .5 && p >= .5) this.impact(1);
-        if (this.last < .80 && p >= .80) this.burst({ from: 300, to: 7500, q: .3, a: .85, d: .10, vol: .55, wet: .5 });   // the breath before the blast
-        if (this.last < .9 && p >= .9) this.impact(.7);
-      }
+      const calm = 1 - step(.52, .7, p);
+      if (calm > .02 && T > this.breathAt) { this.breathe(calm * (1 + .5 * step(.1, .4, p) * (1 - open)), 1); this.breathAt = T + 3.33 + rand(0, .1); }   // same rhythm as his chest, closer once we are near him
+      if (Math.random() < dt * (.10 * end + 15 * open * moving)) this.stone(.35 + .65 * moving);
+      const over = x => this.last < x && p >= x;
+      if (over(.012)) { this.whoosh(1.5, .22, -.7, .5); this.stone(.8, .5); this.stone(.6, .9); }
+      if (over(.412)) this.whoosh(1.4, .34, .6, -.6);
+      if (over(.803)) this.exhale();
+      if (this.last > p && this.last - p < .2 && [.99, .79, .39].some(x => this.last > x && p <= x)) this.whoosh(1.2, .16, .4, -.4);   // going back up
     }
     this.last = p;
   }

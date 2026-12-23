@@ -4,7 +4,7 @@ import * as THREE from 'three';
    They were ray-traced offline at 4K, once per light, and stored as six greyscale layers in two images. Here each
    layer is multiplied by a live colour, so film-quality stone still answers to the hues, the beams and the scroll.
    The images are projected from the point they were rendered from onto a mesh made from the same render's depth,
-   which is what gives the parallax. Layers: a = beam light, rim light, ambient / b = fill light, streaks left, streaks right */
+   which is what gives the parallax. Layers: a = beam light, rim light, ambient / b = fill light, light from the far end (left, right) */
 
 // one beam pattern for everything: the light in the air and the pools it leaves on the stone always line up
 export const BEAM = /* glsl */`uniform vec2 src; uniform float asp, reach;
@@ -25,19 +25,21 @@ uniform sampler2D tA, tB, tM; uniform vec3 kA, kB; uniform vec2 res; uniform flo
 void main(){
   vec2 q = vH.xy/vH.z, uv = vec2(q.x*.5 + .5, .5 - q.y*.5);
   // where the view has moved far enough to see behind a ridge the image stretches: measure it, and let it fall into shade
-  vec2 dx = dFdx(uv), dy = dFdy(uv); float area = abs(dx.x*dy.y - dx.y*dy.x), side = max(dot(dx, dx), dot(dy, dy)); float torn = smoothstep(.42, .08, area/max(side, 1e-12));
+  vec2 dx = dFdx(uv), dy = dFdy(uv); float area = abs(dx.x*dy.y - dx.y*dy.x), side = max(dot(dx, dx), dot(dy, dy)); float torn = smoothstep(.55, .16, area/max(side, 1e-12));
   float m = texture2D(tM, uv).${ceil ? 'g' : 'r'}; m = clamp((m - .5)/max(fwidth(m), .02) + .5, 0., 1.); if (m < .02) discard;
   vec3 A = texture2D(tA, uv, -.6).rgb, B = texture2D(tB, uv, -.6).rgb; A *= A*kA; B *= B*kB;
   vec2 e = (gl_FragCoord.xy/res - src)*vec2(asp, 1.); float r = length(e), a = atan(e.y, e.x), b = beam(a, r, 0.);
-  vec3 vd = vW - cameraPosition; float dist = length(vd); vd /= dist; float lit = 1. - .80*uGlow;
+  vec3 vd = vW - cameraPosition; float dist = length(vd); vd /= dist; 
   vec3 white = vec3(.86,.89,1.), key = mix(white, hue(uHue + ${ceil ? '.62' : '.52'})*1.9, .62*uHueK), pool = mix(white, hue(a*.80 + uHue)*2.3, .94*uHueK);
   vec3 c = A.r*(key*${ceil ? '.50' : '.34'} + pool*b*${ceil ? '.0' : '4.6'}*beamK)*uDay
-    + A.g*mix(white, hue(uHue + .98)*2.2, .88*uHueK*uDay)*.80*lit
-    + A.b*mix(vec3(.55,.60,.80), hue(uHue + .30)*1.6, .55*uHueK*uDay)*${ceil ? '.27' : '.17'}*lit
-    + B.r*mix(white, hue(uHue + .30)*2.2, .85*uHueK*uDay)*.42*lit
-    + (B.g*vec3(.42,.16,1.)*1.9 + B.b*vec3(1.,.24,.78)*1.5)*uGlow*(1.-uRush);
-  c *= 1. - .75*torn;
+    + A.g*mix(white, hue(uHue + .98)*2.2, .88*uHueK*uDay)*.80
+    + A.b*mix(vec3(.55,.60,.80), hue(uHue + .30)*1.6, .55*uHueK*uDay)*${ceil ? '.27' : '.17'}
+    + B.r*mix(white, hue(uHue + .30)*2.2, .85*uHueK*uDay)*.42
+    + (B.g + B.b)*vec3(1.,.96,.91)*.85*uGlow;                  // the white growing in the distance reaches the stone too
+  c *= 1. - .85*torn;
   float f = 1. - exp(-max(0., dist - 7.)*.040*(1. + .8*smoothstep(1., -4., vW.y)));
+  // past the edge of the rendered view there is only mirrored stone: once the camera has moved in, let the mist take it
+  vec2 over = max(-uv, uv - 1.); f = max(f, smoothstep(-.10, .05, max(over.x, over.y))*smoothstep(.15, .7, uFade));${ceil ? ' f = max(f, smoothstep(.45, .95, uFade));   /* by the last stop the ceiling has dissolved into light */' : ''}
   gl_FragColor = vec4(mix(c, mist(vd), clamp(f, 0., 1.)), m);
 }`;
 

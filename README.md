@@ -1,6 +1,12 @@
 # Slowfall
 
-A scroll-driven Three.js landing page. An astronaut floats between two rock masses in beams of light that split into the brand hues. Scrolling parts the rock, drops him past the lens and flies through streaks of light into a plain white page.
+A Three.js landing page intro. An astronaut sits on a floating rock in a canyon of coloured light and points the way down. Three scrolls play the whole thing:
+
+1. The camera moves in on him.
+2. It dives past, his rock sweeps overhead and the canyon opens towards a white light.
+3. A quick fade to a plain white page, where your site starts and scrolls normally.
+
+One wheel turn, trackpad flick, swipe, arrow key or tap on "Scroll" plays one step. Scrolling up from the top of the page plays them backwards.
 
 ## Run it
 
@@ -12,19 +18,19 @@ There is no build step. To go live, point Vercel, Netlify, Cloudflare Pages or G
 
 ## Add your site after the intro
 
-Put your content inside `<main id="content">` in `index.html`. It starts where the white begins.
+Put your content inside `<main id="content">` in `index.html`. It is an ordinary page that starts at the top once the third scroll has played.
 
 ## Things you may want to change
 
 | What | Where |
 |---|---|
 | Brand hues (exactly 7), colour strength, drift speed, how much the pointer turns them | `LOOK` at the top of `js/scene.js` |
-| Gap between the rocks, light beam strength, streak count, parallax, highest and lowest sharpness | `LOOK` at the top of `js/scene.js` |
-| When each thing happens during the scroll | `pose()` in `js/scene.js`, where `p` runs from 0 to 1 |
+| Gap between the rocks, light beam strength, seconds per scroll (`steps`), parallax, highest and lowest sharpness | `LOOK` at the top of `js/scene.js` |
+| The camera's four positions and where it looks | `EYE` and `SEE` in `js/scene.js` |
+| What counts as one scroll | `js/steps.js` |
 | How each light falls on the mountains, and the shape of the beams | `js/rock.js` |
 | How loosely the arms and legs swing, and joint limits | `js/body.js` |
 | Sound layers and levels. Sound is off until the visitor presses the button | `js/sound.js` |
-| Length of the scroll | `#runway` in `index.html` |
 
 ## The mountains
 
@@ -38,11 +44,11 @@ If you change `LOOK.gap` by more than a few tenths, re-render the mountains so s
 
 ## Phones
 
-Phones load about 5 MB, with a lighter astronaut and fewer effects. On a slow device the page lowers its resolution to a set minimum, then turns off effects, so it does not go blurry.
+Phones load about 6 MB, with a lighter astronaut and fewer effects. On a slow device the page lowers its resolution to a set minimum, then turns off effects, so it does not go blurry.
 
 ## Source
 
-`source` holds the scripts that made everything. `rock2.c` shapes the landforms, `scene5.py` and `render5.py` ray-trace the layers in Blender (bpy), `pack5.py`, `mesh5.sh` and `mani.py` pack them for the web. `astronaut.py` and `rig2.py` build and rig the astronaut. They are kept for reference and contain paths from the machine they ran on.
+`source` holds the scripts that made everything. `rock2.c` shapes the landforms, `scene5.py` and `render5.py` ray-trace the layers in Blender (bpy), `pack5.py`, `mesh5.sh` and `mani.py` pack them for the web. `sit.py`, `seat.py` and `rig3.py` build the seated astronaut, his rock and the movement. They are kept for reference and contain paths from the machine they ran on.
 
 ## Licences
 

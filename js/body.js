@@ -3,14 +3,13 @@ import * as THREE from 'three';
 /* Body physics.
    The animation clips give the posture; this adds what mass does to it. Each limb is a damped pendulum driven by
    the acceleration and spin of the torso, so arms and legs lag, swing through and settle.
-   ball  = shoulder, hip, neck, wrist, ankle: free inside a cone (limit, in radians)
+   ball  = shoulder, neck, wrist, ankle: free inside a cone (limit, in radians)
    hinge = elbow, knee: one axis only, and never straighter than 10 degrees or tighter than 135 */
-const JOINTS = [ // bone, next joint, type, stiffness, damping, response, cone limit
-  ['spine02', 'neck01', 'ball', 70, 9, .55, .16], ['head', null, 'ball', 46, 7, .5, .24],
-  ['upperarm01_L', 'lowerarm01_L', 'ball', 17, 4.2, .62, .60], ['lowerarm01_L', 'wrist_L', 'hinge', 15, 3.6, .8], ['wrist_L', 'finger3-1_L', 'ball', 38, 5, .7, .45],
-  ['upperarm01_R', 'lowerarm01_R', 'ball', 17, 4.2, .62, .60], ['lowerarm01_R', 'wrist_R', 'hinge', 15, 3.6, .8], ['wrist_R', 'finger3-1_R', 'ball', 38, 5, .7, .45],
-  ['upperleg01_L', 'lowerleg01_L', 'ball', 22, 5.2, .55, .42], ['lowerleg01_L', 'foot_L', 'hinge', 17, 4.2, .75], ['foot_L', null, 'ball', 44, 6, .4, .30],
-  ['upperleg01_R', 'lowerleg01_R', 'ball', 22, 5.2, .55, .42], ['lowerleg01_R', 'foot_R', 'hinge', 17, 4.2, .75], ['foot_R', null, 'ball', 44, 6, .4, .30],
+const JOINTS = [ // bone, next joint, type, stiffness, damping, response, cone limit. He is seated, so hips stay put
+  ['spine02', 'neck01', 'ball', 80, 10, .45, .12], ['head', null, 'ball', 46, 7, .5, .22],
+  ['upperarm01_L', 'lowerarm01_L', 'ball', 34, 6, .5, .30], ['lowerarm01_L', 'wrist_L', 'hinge', 26, 5, .6], ['wrist_L', 'finger3-1_L', 'ball', 40, 6, .5, .30],
+  ['upperarm01_R', 'lowerarm01_R', 'ball', 40, 7, .5, .28], ['lowerarm01_R', 'wrist_R', 'hinge', 30, 6, .6], ['wrist_R', 'finger3-1_R', 'ball', 44, 7, .4, .25],
+  ['lowerleg01_L', 'foot_L', 'hinge', 15, 3.4, .8], ['foot_L', null, 'ball', 44, 6, .4, .30], ['lowerleg01_R', 'foot_R', 'hinge', 15, 3.4, .8], ['foot_R', null, 'ball', 44, 6, .4, .30],
 ];
 const STRAIGHTEST = .17, TIGHTEST = 2.35;
 const V = () => new THREE.Vector3(), Q = () => new THREE.Quaternion();
