@@ -1,10 +1,12 @@
 # Slowfall
 
-A Three.js landing page intro. An astronaut floats weightless in a canyon of coloured light. Three scrolls play the whole thing:
+A Three.js landing page intro about hues, played as one unbroken shot. Seven ribbons of light, one per brand hue, stream around an astronaut floating in a canyon. Three scrolls play the whole thing:
 
-1. The camera moves in on him.
-2. It dives past as he drifts up and aside, and the canyon opens towards a white light.
-3. A quick fade to a plain white page, where your site starts and scrolls normally.
+1. The camera swings round to him while the ribbons pour into his visor.
+2. It flies through the glass into a flowing world of liquid hues.
+3. All the hues merge into white. That white is the page, where your site starts and scrolls normally.
+
+Nothing stops between scrolls: the ribbons, the astronaut, the colours and the camera keep moving, and scrolling again mid-flight carries straight on.
 
 One wheel turn, trackpad flick, swipe, arrow key or tap on "Scroll" plays one step. Scrolling up from the top of the page plays them backwards.
 
@@ -26,7 +28,9 @@ Put your content inside `<main id="content">` in `index.html`. It is an ordinary
 |---|---|
 | Brand hues (exactly 7), colour strength, drift speed, how much the pointer turns them | `LOOK` at the top of `js/scene.js` |
 | Gap between the rocks, light beam strength, seconds per scroll (`steps`), parallax, highest and lowest sharpness | `LOOK` at the top of `js/scene.js` |
-| The camera's four positions and where it looks | `EYE` and `SEE` in `js/scene.js` |
+| Number of particles in the ribbons (`ribbons`) | `LOOK` at the top of `js/scene.js` |
+| The path of the ribbons, and the liquid world behind the visor | `js/hues.js` |
+| The camera move and the timing of every part | `pose()` in `js/scene.js` |
 | What counts as one scroll | `js/steps.js` |
 | How each light falls on the mountains, and the shape of the beams | `js/rock.js` |
 | How loosely the arms and legs swing, and joint limits | `js/body.js` |

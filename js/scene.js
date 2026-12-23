@@ -10,6 +10,7 @@ import { Score } from './sound.js';
 import { Body } from './body.js';
 import { Rocks, BEAM } from './rock.js';
 import { Steps } from './steps.js';
+import { WORLD, Stream } from './hues.js';
 
 /* ------------------------------------------------------------------ tuning */
 const LOOK = {
@@ -17,7 +18,8 @@ const LOOK = {
   minPixelRatio: 1,             // on a slow machine the page gives up effects first, and never goes below this
   turn: .36,                    // which way he faces: 0 is straight at the visitor
   parallax: [.55, .28],         // how far the camera drifts with the pointer, in metres
-  steps: [1.7, 1.6, .75],       // seconds for each of the three scrolls: move in, dive past him, flash to white
+  steps: [1.0, 1.1, .42],       // rough seconds for each scroll to land: swing in, through the visor, hues to white
+  ribbons: 42000,               // particles in the seven ribbons of light
   gap: [5, 0],                  // resting height of the rock ceiling and floor: raise the first to open the gap
   rays: 1,                      // strength of the light rays in the opening
   // the brand hues, in order round the wheel (exactly 7). The opening light is made from these
@@ -52,7 +54,7 @@ const hueAt = (t, out) => { t = (t - Math.floor(t)) * 7; const i = Math.floor(t)
 const HUE = /* glsl */`uniform vec3 uHues[7]; uniform float uHue, uHueK;
 vec3 hue(float t){ t = fract(t)*7.; int i = int(t); float f = fract(t); return mix(uHues[i], uHues[(i+1)%7], f*f*(3.-2.*f)); }`;
 /* Shared uniforms: one air for the whole world, so every edge melts into the same mist. */
-const U = { uT: { value: 0 }, uGlow: { value: 0 }, uFade: { value: 0 }, uSun: { value: new THREE.Vector3(-.3, .2, -1).normalize() }, uDay: { value: 1 }, uHue: { value: 0 }, uHueK: { value: LOOK.hueStrength }, uHues: { value: HUES }, uDetail: { value: null }, uTint: { value: new THREE.Color('#eef0ff') } };
+const U = { uT: { value: 0 }, uGlow: { value: 0 }, uFade: { value: 0 }, uSun: { value: new THREE.Vector3(-.3, .2, -1).normalize() }, uDay: { value: 1 }, uHue: { value: 0 }, uHueK: { value: LOOK.hueStrength }, uHues: { value: HUES }, uPort: { value: new THREE.Vector4(0, 0, 1, 900) }, uFlow: { value: 0 }, uMerge: { value: 0 }, uEnter: { value: 0 }, uRes: { value: new THREE.Vector2(1, 1) }, uDetail: { value: null }, uTint: { value: new THREE.Color('#eef0ff') } };
 const AIR = /* glsl */`
 uniform float uT, uGlow, uFade, uDay; uniform vec3 uTint, uSun;
 ${HUE}
@@ -69,7 +71,7 @@ vec3 mist(vec3 d){
 }`;
 
 /* ------------------------------------------------- material: mist + detail */
-function weather(mat, { rock = 0, rim = 0, glint = 0, scale = 1, unit = 1, air = [6.5, 17] } = {}) {
+function weather(mat, { rock = 0, rim = 0, glint = 0, port = false, scale = 1, unit = 1, air = [6.5, 17] } = {}) {
   mat.fog = false;
   mat.onBeforeCompile = s => {
     Object.assign(s.uniforms, U);
@@ -82,7 +84,7 @@ function weather(mat, { rock = 0, rim = 0, glint = 0, scale = 1, unit = 1, air =
         #endif
         vW = (modelMatrix*wp).xyz; vO = wp.xyz*${unit.toFixed(5)}; vON = objectNormal;`);
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', `#include <common>\n${AIR}\nvarying vec3 vW; varying vec3 vO; varying vec3 vON; uniform sampler2D uDetail; ${rock ? 'uniform mat3 normalMatrix;' : ''} float dCav = .5;`)
+      .replace('#include <common>', `#include <common>\n${AIR}\n${port ? WORLD + 'uniform float uEnter; uniform vec2 uRes;' : ''}\nvarying vec3 vW; varying vec3 vO; varying vec3 vON; uniform sampler2D uDetail; ${rock ? 'uniform mat3 normalMatrix;' : ''} float dCav = .5;`)
       .replace('#include <opaque_fragment>', /* glsl */`
         vec3 vd = normalize(vW - cameraPosition);
         float ndv = saturate(abs(dot(normal, normalize(vViewPosition))));
@@ -91,6 +93,8 @@ function weather(mat, { rock = 0, rim = 0, glint = 0, scale = 1, unit = 1, air =
           vec3 rv = reflect(vd, inverseTransformDirection(normal, viewMatrix)); float az = atan(rv.x, -rv.z);
           float w0 = max(dot(rv, normalize(vec3(-.75,.25,.6))), 0.), w1 = max(dot(rv, normalize(vec3(.85,-.1,.5))), 0.), w2 = max(dot(rv, normalize(vec3(.1,.95,.3))), 0.);
           outgoingLight += (hue(uHue + az*.10)*pow(w0, 5.) + hue(uHue + .36 + az*.10)*pow(w1, 6.) + hue(uHue + .68)*pow(w2, 8.))*mix(vec3(.04), diffuseColor.rgb, metalnessFactor)*1.7*uDay*uHueK; }` : ''}
+        ${port ? `{ vec2 sc = (gl_FragCoord.xy/uRes - .5)*vec2(uRes.x/uRes.y, 1.) - uPort.xy; float edge = smoothstep(.10, .75, ndv);
+          outgoingLight = mix(outgoingLight, hueWorld(sc*uPort.z, uT)*1.25 + outgoingLight*.05, uEnter*mix(edge, 1., uEnter)); }` : ''}
         #include <opaque_fragment>`)
       .replace('#include <fog_fragment>', /* glsl */`
         float dist = length(vW - cameraPosition);
@@ -114,7 +118,7 @@ function weather(mat, { rock = 0, rim = 0, glint = 0, scale = 1, unit = 1, air =
           normal = normalize(normal - normalMatrix*go*${rock.toFixed(2)}*mix(.5, 1., nearK));`);
     }
   };
-  mat.customProgramCacheKey = () => [rock, rim, glint, scale, unit, air].join();
+  mat.customProgramCacheKey = () => [rock, rim, glint, port, scale, unit, air].join();
   return mat;
 }
 
@@ -173,6 +177,8 @@ const SH = phone ? 30 : 54, shardG = new THREE.IcosahedronGeometry(1, 3); { cons
 const shards = new THREE.InstancedMesh(shardG, weather(new THREE.MeshStandardMaterial({ color: '#6d6c72', roughness: .8 }), { rock: 1.6, scale: 2.4 }), SH); shards.castShadow = true; shards.frustumCulled = false; scene.add(shards);
 const SD = Array.from({ length: SH }, (_, i) => { let a = rnd() * 6.283; const r = 2.3 + rnd() * 4; if (Math.sin(a) > 0 && Math.abs(Math.cos(a)) < .55) a = -a; const up = rnd() > .45 ? 1 : -1; return { x: Math.cos(a) * r, y: up * (.7 + rnd() * 1.6), z: Math.sin(a) * r * .8 - .8, s: .018 + Math.pow(rnd(), 3.2) * .17, ph: rnd() * 6.3, sp: .15 + rnd() * .3, up, ax: new THREE.Vector3(rnd() - .5, rnd() - .5, rnd() - .5).normalize() }; });
 
+const stream = new Stream({ U, HUE, count: phone ? Math.round(LOOK.ribbons * .55) : LOOK.ribbons }); scene.add(stream.points);
+
 /* ------------------------------------------------------------------ passes */
 const quadV = `varying vec2 v; void main(){ v = uv; gl_Position = vec4(position.xy, 0., 1.); }`;
 // Beams from a source outside the frame, behind the rock, split into the hues. They only show where there is air for
@@ -199,7 +205,14 @@ class Rays extends Pass {
             float hot = pow(b, 3.); o += (col*b + vec3(.9,.92,1.)*hot*.10)*dust*shade*air*fall*day; }
           o += (h2(gl_FragCoord.xy + fract(uT)*37.) - .5)/255.*2.;
           gl_FragColor = vec4(max(o, 0.), 1.); }` });
-    this.m3 = new THREE.ShaderMaterial({ uniforms: { t: { value: null }, r: { value: this.b.texture } }, vertexShader: quadV, depthTest: false, fragmentShader: `uniform sampler2D t, r; varying vec2 v; void main(){ gl_FragColor = texture2D(t,v) + vec4(texture2D(r,v).rgb, 0.); }` });
+    this.m3 = new THREE.ShaderMaterial({ uniforms: { t: { value: null }, r: { value: this.b.texture }, dep: this.m2.uniforms.dep, nf: this.u.nf, asp: this.u.asp, dof: { value: new THREE.Vector2(0, 2) } }, vertexShader: quadV, depthTest: false,
+      // depth of field: he stays sharp, the mountains behind him fall softly out of focus as the camera comes close
+      fragmentShader: `uniform sampler2D t, r; uniform highp sampler2D dep; uniform vec2 nf, dof; uniform float asp; varying vec2 v;
+        float coc(vec2 p){ float z = texture2D(dep, p).r*2.-1., d = 2.*nf.x*nf.y/(nf.y+nf.x - z*(nf.y-nf.x)); return dof.x*smoothstep(dof.y + .5, dof.y + 4.5, d)*(1. - clamp(texture2D(t, p).a - 1., 0., 1.)); }
+        void main(){ vec3 c = texture2D(t, v).rgb;
+          if(dof.x > .0004){ float R = coc(v); if(R > .0004){ float w = 1., g = fract(52.9829189*fract(dot(gl_FragCoord.xy, vec2(.06711056,.00583715))))*6.2831853;
+            for(int i=1;i<=${phone ? 14 : 26};i++){ float f = float(i), k = sqrt(f/${phone ? '14.' : '26.'})*R; vec2 p = v + vec2(cos(f*2.399963 + g)/asp, sin(f*2.399963 + g))*k; float m = smoothstep(k*.5, k, coc(p) + .0001); c += min(texture2D(t, p).rgb, vec3(6.))*m; w += m; } c /= w; } }
+          gl_FragColor = vec4(c + texture2D(r, v).rgb, 1.); }` });
     this.q = new FullScreenQuad(this.m2); }
   setSize(w, h) { { const d = phone ? 2 : 1; this.b.setSize(Math.ceil(w / d), Math.ceil(h / d)); } this.u.asp.value = w / h; }
   pass(r, m, to) { this.q.material = m; r.setRenderTarget(to); this.q.render(r); }
@@ -208,13 +221,14 @@ class Rays extends Pass {
     this.m3.uniforms.t.value = rd.texture; this.pass(r, this.m3, this.renderToScreen ? null : w); } }
 // lens: speed blur, colour fringing, filmic curve, grain, and the dissolve to pure white
 class Lens extends Pass {
-  constructor() { super(); this.u = { t: { value: null }, uT: U.uT, blur: { value: 0 }, ca: { value: .0012 }, white: { value: 0 }, expo: { value: 1.12 }, asp: { value: 1 } };
-    this.q = new FullScreenQuad(new THREE.ShaderMaterial({ uniforms: this.u, vertexShader: quadV, depthTest: false, fragmentShader: /* glsl */`uniform sampler2D t; uniform float uT, blur, ca, white, expo, asp; varying vec2 v;
+  constructor() { super(); this.u = { t: { value: null }, uT: U.uT, blur: { value: 0 }, ca: { value: .0012 }, white: { value: 0 }, expo: { value: 1.12 }, asp: { value: 1 }, inside: { value: 0 }, uHue: U.uHue, uHueK: U.uHueK, uHues: U.uHues, uPort: U.uPort, uFlow: U.uFlow, uMerge: U.uMerge };
+    this.q = new FullScreenQuad(new THREE.ShaderMaterial({ uniforms: this.u, vertexShader: quadV, depthTest: false, fragmentShader: /* glsl */`${HUE} ${WORLD} uniform sampler2D t; uniform float uT, blur, ca, white, expo, asp, inside; varying vec2 v;
       float h(vec2 p){ vec3 q = fract(vec3(p.xyx)*.1031); q += dot(q, q.yzx+33.33); return fract((q.x+q.y)*q.z); }
       vec3 aces(vec3 x){ x = mat3(.59719,.07600,.02840,.35458,.90834,.13383,.04823,.01566,.83777)*x; x = (x*(x+.0245786)-.000090537)/(x*(.983729*x+.4329510)+.238081); return clamp(mat3(1.60475,-.10208,-.00327,-.53108,1.10813,-.07276,-.07367,-.00605,1.07602)*x, 0., 1.); }
       void main(){ vec2 d = v-.5; float r2 = dot(d*vec2(asp,1.), d*vec2(asp,1.)); vec3 c = vec3(0.); float j = h(gl_FragCoord.xy+fract(uT)*61.);
         if(blur > .002){ for(int i=0;i<10;i++){ float k = (float(i)+j)/10.*blur; vec2 o = d*k; c += vec3(texture2D(t, v-o*1.06).r, texture2D(t, v-o).g, texture2D(t, v-o*.94).b); } c /= 10.; }
         else { vec2 o = d*r2*ca*12.; o *= .14; c = vec3(texture2D(t, v-o).r, texture2D(t, v).g, texture2D(t, v+o).b); }
+        if(inside > .001) c = mix(c, hueWorld(d*vec2(asp, 1.) - uPort.xy, uT), inside);
         c *= expo*mix(1., .42, smoothstep(.12, .95, r2)*(1.-white)); c = aces(c); c = mix(1.055*pow(max(c,0.), vec3(1./2.4))-.055, c*12.92, step(c, vec3(.0031308)));
         c = mix(c, c*c*(3.-2.*c), .42); c += (h(gl_FragCoord.xy+fract(uT*1.7)*97.)-.5)*.014*(1.-white); float w = clamp(white*(1.9+r2*1.4) - r2*1.4 - .02, 0., 1.); c = mix(c, vec3(1.), w*w*(3.-2.*w)); if(white > .999) c = vec3(1.); gl_FragColor = vec4(c, 1.); }` })); }
   setSize(w, h) { this.u.asp.value = w / h; }
@@ -229,8 +243,8 @@ let ratio = Math.min(devicePixelRatio, phone ? 1.75 : LOOK.maxPixelRatio), W = 0
 function resize() {
   W = canvas.clientWidth || innerWidth; H = canvas.clientHeight || innerHeight; camera.aspect = W / H;
   camera.fov = W < H ? 44 : 34; U.uSun.value.set(W < H ? -.34 : -.52, W < H ? .62 : .56, -1).normalize(); fit = W < H ? 8.6 / 7.3 : 1; camera.updateProjectionMatrix();
-  renderer.setPixelRatio(ratio); renderer.setSize(W, H, false); composer.setPixelRatio(ratio); composer.setSize(W, H); rocks.shared.res.value.set(Math.floor(W * ratio), Math.floor(H * ratio)); turn();
-  dustU.px.value = H * ratio / (2 * Math.tan(camera.fov * Math.PI / 360)) * 2;
+  renderer.setPixelRatio(ratio); renderer.setSize(W, H, false); composer.setPixelRatio(ratio); composer.setSize(W, H); U.uRes.value.set(Math.floor(W * ratio), Math.floor(H * ratio)); U.uPort.value.w = H * ratio; rocks.shared.res.value.set(Math.floor(W * ratio), Math.floor(H * ratio)); turn();
+  stream.u.px.value = dustU.px.value = H * ratio / (2 * Math.tan(camera.fov * Math.PI / 360)) * 2;
 }
 
 /* ----------------------------------------------------------------- loading */
@@ -252,13 +266,13 @@ const bitmap = async b => { const t = new THREE.Texture(await createImageBitmap(
 const world = { floor: new THREE.Group(), ceiling: new THREE.Group(), man: new THREE.Group() };
 scene.add(world.floor, world.ceiling, world.man);
 const rocks = new Rocks({ floor: world.floor, ceil: world.ceiling, air: AIR, U, rays: rays.u, gap: LOOK.gap, renderer, phone });
-let mixer, body;
+let mixer, body, visor, helmet, glass;
 // photograph the real cave once from where he floats, and use it as the reflection on visor, helmet and suit
 function reflections() {
   const rt = new THREE.WebGLCubeRenderTarget(phone ? 256 : 512, { type: THREE.HalfFloatType }), cam = new THREE.CubeCamera(.1, 90, rt), soft = new THREE.Group(), pm = new THREE.PMREMGenerator(renderer);
   const card = (c, k, p, w, h) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(k), side: THREE.DoubleSide })); m.position.set(...p); m.lookAt(0, 0, 0); soft.add(m); };
   card('#e6ecff', 5.5, [-5, 2.4, 4.4], 1.1, 5); card('#ffffff', 3.2, [1.2, 5.5, 3], 4.5, .7); card('#aeb9dd', 1.7, [5.6, .6, 3], .35, 6); card('#5a5f74', .5, [0, -4, 4], 9, 3);
-  const hide = [world.man, dust, shards, beam, ...fogs], was = hide.map(o => o.visible); hide.forEach(o => o.visible = false); scene.add(soft); cam.update(renderer, scene); scene.remove(soft); hide.forEach((o, i) => o.visible = was[i]);
+  const hide = [world.man, dust, shards, stream.points, beam, ...fogs], was = hide.map(o => o.visible); hide.forEach(o => o.visible = false); scene.add(soft); cam.update(renderer, scene); scene.remove(soft); hide.forEach((o, i) => o.visible = was[i]);
   const env = pm.fromCubemap(rt.texture).texture; world.man.traverse(o => { if (o.isMesh) { o.material.envMap = env; o.material.envMapIntensity = { Visor: 1.25, Helmet: 1.4, Suit: 1.45, Boots: 1.4, Metal: 1.4 }[o.material.name] ?? .8; } });
 }
 async function load() {
@@ -266,10 +280,12 @@ async function load() {
   const [m, d] = await Promise.all([bytes(...FIGURE[phone ? 'port' : 'desk']).then(parse), bytes(...GRAIN).then(bitmap), rocks.load(first, bytes, parse)]);
   d.wrapS = d.wrapT = THREE.RepeatWrapping; U.uDetail.value = d;
   m.scene.traverse(o => { if (!o.isMesh) return; const n = o.material.name; o.frustumCulled = false; o.castShadow = o.receiveShadow = true;
-    weather(o.material, { rim: { Visor: .12, Helmet: .3, Suit: .34, Boots: .3 }[n] ?? .22, glint: { Visor: 26, Helmet: 9, Suit: 4.5, Boots: 5, Metal: 9 }[n] ?? 0 });
+    weather(o.material, { rim: { Visor: .12, Helmet: .3, Suit: .34, Boots: .3 }[n] ?? .22, glint: { Visor: 26, Helmet: 9, Suit: 4.5, Boots: 5, Metal: 9 }[n] ?? 0, port: n === 'Visor' }); if (n === 'Visor') visor = o; if (n === 'Helmet') helmet = o;
     for (const k of ['normalMap', 'roughnessMap']) if (o.material[k]) o.material[k].anisotropy = 8; if (n === 'Suit') o.material.normalScale.multiplyScalar(.62); });
   world.man.add(m.scene); mixer = new THREE.AnimationMixer(m.scene);
   mixer.clipAction(m.animations.find(a => a.name === 'Idle')).play(); body = new Body(world.man, m.scene);
+  mixer.update(0); m.scene.updateMatrixWorld(true); const mid = o => { const v = new THREE.Vector3(), c = new THREE.Vector3(), n = o.geometry.attributes.position.count, st = Math.ceil(n / 400); let k = 0; for (let i = 0; i < n; i += st, k++) c.add(o.getVertexPosition(i, v).applyMatrix4(o.matrixWorld)); return c.divideScalar(k); };
+  { const head = m.scene.getObjectByName('head'), g = mid(visor), n = g.clone().sub(mid(helmet)).normalize(); g.addScaledVector(n, .035); glass = { head, at: head.worldToLocal(g.clone()), to: head.worldToLocal(g.clone().add(n)), p: new THREE.Vector3(), n: new THREE.Vector3() }; }
 }
 // once the page is live, bring in the full 4K layers
 const sharpen = () => phone || navigator.connection?.saveData ? null : rocks.sharpen(rocks.view, bytes).catch(() => { /* the first set stays */ });
@@ -279,43 +295,48 @@ async function turn() { const v = view(); if (rocks.view === v || !rocks.info) r
 
 /* ------------------------------------------------------------ choreography */
 const TMP = new THREE.Color(), ptr = { x: 0, y: 0, sx: 0, sy: 0 }, look = new THREE.Vector3(), M = new THREE.Matrix4(), Q = new THREE.Quaternion(), Q2 = new THREE.Quaternion(), P3 = new THREE.Vector3(), S3 = new THREE.Vector3();
-// p: 0 the opening, .4 after the first scroll, .8 after the second, 1 after the third
-const EYE = [[0, .05, 7.3], [-.52, -.14, 4.1], [0, -.05, 3.0], [0, .10, -.4]], SEE = [[0, .06, -1], [-.04, .10, 0], [0, .34, -9], [0, .5, -15]];
-const mixv = (o, L, a, b, c) => o.set(...[0, 1, 2].map(i => lerp(lerp(lerp(L[0][i], L[1][i], a), L[2][i], b), L[3][i], c)));
-const eye = new THREE.Vector3(), see = new THREE.Vector3(), SOURCE = new THREE.Vector3();
+// One continuous take. p: 0 the opening, .36 beside the visor, .8 inside it, 1 white. Nothing here ever holds still.
+const eye = new THREE.Vector3(), see = new THREE.Vector3(), fwd = new THREE.Vector3(), side = new THREE.Vector3(), SOURCE = new THREE.Vector3(), E0 = new THREE.Vector3(), E1 = new THREE.Vector3();
 function pose(p, t, dt) {
-  const a = clamp(p / .4), b = clamp((p - .4) / .4), c = clamp((p - .8) / .2), tall = W < H, rest = 1 - b;
-  U.uT.value = t; U.uFade.value = b; U.uGlow.value = .06 * a + .42 * b * b + 1.6 * c; U.uDay.value = 1 - .55 * b;
-  // the two masses ease apart, a little on the first scroll, properly on the second
-  const away = .02 * a + .105 * b * b * (3 - 2 * b) + .08 * c;
-  world.floor.position.set(0, -LOOK.gap[1] - 10 * away, 1.5 * away); world.floor.rotation.x = .10 * away;
-  world.ceiling.position.set(0, LOOK.gap[0] + 10 * away, 1.5 * away); world.ceiling.rotation.x = -.10 * away; world.ceiling.visible = b < .96;
-  // he hangs weightless, turning slowly; on the second scroll he drifts up and aside as we pass
-  world.man.position.set((tall ? 0 : .02) + (tall ? .8 : 1.25) * Math.pow(b, 1.2), .02 + Math.sin(t * .62) * .055 + 1.75 * Math.pow(b, 1.35), .9 * b);
-  world.man.rotation.set(-.10 + Math.sin(t * .47) * .045 + ptr.sy * .10 * rest + .18 * b, LOOK.turn + Math.sin(t * .31) * .12 + ptr.sx * .20 * rest - .42 * a - .5 * b, .07 + Math.sin(t * .39 + 1) * .04 - .34 * b);
-  world.man.scale.setScalar(1.1); world.man.visible = p < .84; if (mixer) { mixer.update(dt); body.step(dt); }
-  // camera: breathing drift and pointer parallax on top of the three moves
-  const k = 1 - .7 * b, near = tall ? .55 : 1; mixv(eye, EYE, a, b, c); mixv(see, SEE, a, b, c); eye.z = (eye.z > 0 ? eye.z * lerp(fit, 1, b) + (tall ? .9 * a * (1 - b) : 0) : eye.z);
-  camera.position.set(eye.x * near + (ptr.sx * LOOK.parallax[0] + Math.sin(t * .23) * .14) * k, eye.y + (-ptr.sy * LOOK.parallax[1] + Math.sin(t * .31) * .06) * k, eye.z);
-  camera.up.set(Math.sin(t * .17) * .006 * k + .05 * Math.sin(a * Math.PI) - .06 * Math.sin(b * Math.PI), 1, 0);
-  look.set(see.x + ptr.sx * .06 * k, see.y, see.z); camera.lookAt(look); camera.updateMatrixWorld();
-  const day = U.uDay.value * LOOK.hueStrength, w = U.uHue.value = t * LOOK.hueDrift + ptr.sx * LOOK.huePointer + .10 * p;
+  const a = clamp(p / .36), b = clamp((p - .36) / .44), c = clamp((p - .8) / .2), tall = W < H, sa = a * a * (3 - 2 * a), rest = 1 - sa;
+  U.uT.value = t; U.uDay.value = 1; U.uFade.value = 0; U.uGlow.value = 0;
+  world.floor.position.set(0, -LOOK.gap[1], 0); world.ceiling.position.set(0, LOOK.gap[0], 0);
+  // he turns in the current of light, never quite the same way twice
+  world.man.position.set((tall ? 0 : .02) + Math.sin(t * .23) * .10 * rest, .02 + Math.sin(t * .62) * .055, Math.sin(t * .17 + 1) * .10 * rest);
+  world.man.rotation.set(-.10 * rest + Math.sin(t * .47) * .05 + ptr.sy * .10 * rest, LOOK.turn + (Math.sin(t * .21) * .34 + Math.sin(t * .13 + 2) * .16) * rest + ptr.sx * .20 * rest - .30 * sa, .07 + Math.sin(t * .29 + 1) * .11 * rest);
+  if (mixer) { mixer.update(dt); body.step(dt); world.man.updateMatrixWorld(true); glass.p.copy(glass.at); glass.head.localToWorld(glass.p); glass.n.copy(glass.to); glass.head.localToWorld(glass.n).sub(glass.p); glass.n.y *= .22; glass.n.normalize(); }
+  // camera: from the wide shot it swings round in an arc, lines up with the glass and goes through
+  const G = glass?.p ?? look.set(0, .8, 0), N = glass?.n ?? fwd.set(0, 0, 1), sb = b * b * (3 - 2 * b), dive = clamp(b / .62), sd = dive * dive * (3 - 2 * dive), swing = Math.sin(sa * Math.PI);
+  side.set(0, 1, 0).cross(N).normalize(); E0.set(ptr.sx * LOOK.parallax[0] + Math.sin(t * .23) * .14, .05 - ptr.sy * LOOK.parallax[1] + Math.sin(t * .31) * .06, 7.3 * fit);
+  E1.copy(G).addScaledVector(N, lerp(tall ? 2.0 : 1.75, .012, sd)).addScaledVector(side, (tall ? .22 : .58) * (1 - sd)); E1.y += (-.16 + Math.sin(t * .4) * .03) * (1 - sd);
+  eye.lerpVectors(E0, E1, sa); eye.x -= (tall ? .5 : 1.15) * swing; eye.y -= .30 * swing; camera.position.copy(eye);
+  see.set(ptr.sx * .06, .06, eye.z - 8).lerp(fwd.copy(G).addScaledVector(side, (tall ? .02 : .20) * (1 - sd)), sa); if (sd > .5) see.lerp(fwd.copy(eye).addScaledVector(N, -1), (sd - .5) * 2);
+  camera.up.set(Math.sin(t * .17) * .006 + .14 * swing + .20 * Math.sin(dive * Math.PI), 1, 0); camera.lookAt(see);
+  const fov = (tall ? 44 : 34) + 16 * sd; if (Math.abs(camera.fov - fov) > .01) { camera.fov = fov; camera.updateProjectionMatrix(); } camera.updateMatrixWorld();
+  // the visor opens into the world of hues; both sides of the glass draw the same picture
+  const far = eye.distanceTo(G), size = .13 / Math.max(.02, far) / (2 * Math.tan(fov * Math.PI / 360)); P3.copy(G).project(camera); const cen = 1 - step(.5, 1, sd);
+  U.uPort.value.set(P3.x * .5 * camera.aspect * cen, P3.y * .5 * cen, lerp(clamp(.62 / size, 1, 9), 1, step(.35, .95, sd)), U.uPort.value.w); U.uEnter.value = .86 * step(.45, 1, a) + .14 * step(0, .45, sd); U.uFlow.value = 3.2 * sb + 2.4 * c * c; U.uMerge.value = c;
+  lens.u.inside.value = sd < .6 ? 0 : 1 - step(.15, .30, far); const within = lens.u.inside.value > .999; scene.visible = !within;
+  // the ribbons run for ever, quicken with the scroll and pour through the glass
+  stream.u.man.value.copy(world.man.position); stream.u.vis.value.copy(G); stream.u.nor.value.copy(N); stream.u.span.value = tall ? .60 : 1; stream.u.push.value = .55 * sa + .5 * sb; stream.u.pour.value = step(.12, 1, a); stream.u.k.value = 1 - step(.7, 1, dive);
+  const day = LOOK.hueStrength, w = U.uHue.value = t * LOOK.hueDrift + ptr.sx * LOOK.huePointer + .16 * p;
   key.color.set('#eef1fb').lerp(hueAt(w + .52, TMP).multiplyScalar(2.1), .60 * day); back.color.set('#cfd8f2').lerp(hueAt(w + .98, TMP).multiplyScalar(2.3), .85 * day);
   under.color.set('#9aa3ba').lerp(hueAt(w + .30, TMP).multiplyScalar(2.6), .85 * day); shaft.color.set('#f4f1ff').lerp(hueAt(w + .62, TMP).multiplyScalar(1.6), .35 * day);
-  fogs.forEach(m => { m.material.uniforms.k.value = 1 - .8 * b; m.position.y = m.userData.y - 3 * away * Math.sign(-m.userData.y + .01); });
-  dustU.k.value = 1 - c; sky.position.copy(camera.position);
-  for (let i = 0; i < SH; i++) { const s = SD[i], e = away * 7; P3.set(s.x * (1 + away * .9) + Math.sin(t * s.sp + s.ph) * .10, s.y + Math.sin(t * s.sp * 1.3 + s.ph * 2) * .11 + s.up * e, s.z + e * .3); Q.setFromAxisAngle(s.ax, s.ph + t * s.sp * .5 + away * 3); shards.setMatrixAt(i, M.compose(P3, Q, S3.setScalar(s.s))); }
-  shards.instanceMatrix.needsUpdate = true; bloom.strength = .32 + .25 * b + .4 * c;
+  dustU.k.value = 1; sky.position.copy(camera.position);
+  for (let i = 0; i < SH; i++) { const s = SD[i], o = t * s.sp * .11 + sa * .5, x = s.x * Math.cos(o) - s.z * Math.sin(o), z = s.x * Math.sin(o) + s.z * Math.cos(o); P3.set(x, s.y + Math.sin(t * s.sp * 1.3 + s.ph * 2) * .11, z); Q.setFromAxisAngle(s.ax, s.ph + t * s.sp * .6); shards.setMatrixAt(i, M.compose(P3, Q, S3.setScalar(s.s))); }   // stones ride the same slow orbit
+  shards.instanceMatrix.needsUpdate = true; bloom.strength = .34 - .10 * sa - .06 * sb + .4 * c;
+  shaft.intensity = 150 * (1 - .74 * sa); key.intensity = 5.4 * (1 - .42 * sa); back.intensity = 2.4 * (1 - .3 * sa); rays.m3.uniforms.dof.value.set(.011 * step(.35, 1, a), far);
   // the beams keep coming from the same hidden place in the world while the camera moves
-  SOURCE.set(tall ? -5.6 : -9.27, tall ? 12.2 : 11.4, -14).project(camera); rays.u.src.value.set(SOURCE.x * .5 + .5, SOURCE.y * .5 + .5); rays.u.day.value = (tall ? .38 : .44) * LOOK.rays * U.uDay.value * (1 - c); rays.u.reach.value = (tall ? .95 : 1) + .5 * b;
+  SOURCE.set(tall ? -5.6 : -9.27, tall ? 12.2 : 11.4, -14).project(camera); rays.u.src.value.set(SOURCE.x * .5 + .5, SOURCE.y * .5 + .5); rays.u.day.value = (tall ? .38 : .44) * LOOK.rays * (within ? 0 : 1 - .35 * sa); rays.u.reach.value = tall ? .95 : 1;
   P3.copy(world.man.position).project(camera); rays.u.man.value.set(P3.x * .5 + .5, P3.y * .5 + .5); rays.u.eye.value.copy(camera.position); rays.u.tanV.value = Math.tan(camera.fov * Math.PI / 360);
-  lens.u.blur.value = calm ? 0 : .10 * Math.sin(b * Math.PI) + .16 * c; lens.u.ca.value = .0016 + .003 * b;
-  lens.u.white.value = c * c * (3 - 2 * c); lens.u.expo.value = 1.15 + .15 * b;
+  lens.u.blur.value = calm || within ? 0 : (.05 * swing + .16 * Math.sin(dive * Math.PI)) * clamp((Math.abs(steps.v) - .02) / .16);   // only while it really is moving fast
+  lens.u.ca.value = .0016 + .004 * sd * (1 - sb);
+  lens.u.white.value = step(.30, 1, c); lens.u.expo.value = 1.15 + .25 * c;
 }
 
 /* -------------------------------------------------------------------- loop */
 const score = new Score(); let p = 0, last = 0, clock = 0, slow = 0, count = 0, live = false;
-const steps = new Steps({ stops: [0, .4, .8, 1], seconds: LOOK.steps, calm, changed: n => { root.classList.toggle('moving', n > 0); } });
+const steps = new Steps({ stops: [0, .36, .8, 1], seconds: LOOK.steps, calm, changed: n => { root.classList.toggle('moving', n > 0); } });
 function frame(now) {
   if (!live) return; requestAnimationFrame(frame);
   const raw = (now - last) / 1000; last = now; const dt = clamp(raw, 0, .05); clock += dt;
@@ -352,7 +373,7 @@ if (new URLSearchParams(location.search).has('steps')) window.steps = steps;   /
 const still = new URLSearchParams(location.search).has('still');   // ?still: no loop, frames on request
 load().then(async () => {
   rocks.show(view()); resize(); pose(0, 0, 0); reflections(); pose(p, 0, 0);
-  if (still) { window.shot = (q, t = 3) => { ptr.sx = ptr.sy = 0; pose(q, t, 0); mixer.setTime(t); pose(q, t, 0); composer.render(.016); }; window.dbg = { scene, camera, world, U, renderer, pose, body: () => body, rays, rocks, sharpen, composer, steps }; root.classList.add('ready'); return; }
+  if (still) { window.shot = (q, t = 3) => { ptr.sx = ptr.sy = 0; steps.v = steps.stops.some(s => q >= s && q < s + .05) ? 0 : .3; pose(q, t, 0); mixer.setTime(t); pose(q, t, 0); composer.render(.016); }; window.dbg = { scene, camera, world, U, renderer, pose, body: () => body, rays, rocks, sharpen, composer, steps }; root.classList.add('ready'); return; }
   try { await renderer.compileAsync(scene, camera); } catch (e) { /* compiles on first draw instead */ }
   root.classList.add('ready'); live = true; last = performance.now(); requestAnimationFrame(frame); setTimeout(sharpen, 900);
 }).catch(e => { console.error(e); $('#load span').textContent = 'The scene could not load. Reload to try again.'; });

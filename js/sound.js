@@ -1,8 +1,8 @@
 // Film sound design, synthesised live with Web Audio. Nothing here has a note, chord, scale or beat: every layer is
 // shaped noise.
 //   opening   cave rumble, moving air, breathing inside the helmet
-//   scroll 1  a heavy push of air as we move in, stone shifting
-//   scroll 2  the mountains grind apart, wind builds, his rock passes close overhead
+//   scroll 1  a heavy swing of air as we come round to him
+//   scroll 2  through the glass: a rush, then close, muffled, inside the helmet with his breath
 //   scroll 3  one short rush of air into the white, then silence
 const rand = (a, b) => a + Math.random() * (b - a);
 const step = (a, b, x) => { x = Math.min(1, Math.max(0, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
@@ -95,22 +95,22 @@ export class Score {
   update(p, dt) {
     const v = (p - this.last) / Math.max(dt, .001); this.vel += (Math.min(1, Math.abs(v) * 2.2) - this.vel) * Math.min(1, dt * 6);
     if (this.on && this.ctx) {
-      const T = this.ctx.currentTime, set = (a, x, k = .14) => a.setTargetAtTime(x, T, k), moving = this.vel, open = step(.42, .60, p) * (1 - step(.82, .92, p)), run = step(.40, .85, p), end = 1 - step(.88, 1, p);
+      const T = this.ctx.currentTime, set = (a, x, k = .14) => a.setTargetAtTime(x, T, k), moving = this.vel, inside = step(.52, .68, p), run = step(.38, .56, p) * (1 - .55 * inside), end = 1 - step(.88, 1, p);
       if (Math.random() < dt * .35) this.swellTo = rand(.55, 1.25); this.swell += (this.swellTo - this.swell) * Math.min(1, dt * .5);   // the cave never holds still
       set(this.rumble.g.gain, (1.15 * this.swell + .6 * moving + .4 * run) * end); set(this.rumble.f.frequency, 105 + 60 * run);
-      set(this.air.g.gain, (.115 * this.swell + .06 * moving) * end); set(this.air.f.frequency, 330 + 260 * this.swell + 600 * run);
-      set(this.grind.g.gain, (open * 1.7 + step(.03, .2, p) * (1 - step(.3, .42, p)) * .45) * moving * end, .08); set(this.grind.f.frequency, 150 + 240 * moving, .2);
-      set(this.roar.g.gain, run * (.03 + .20 * moving) * end); set(this.roar.f.frequency, 260 + 2600 * run * moving);
+      set(this.air.g.gain, (.115 * this.swell + .06 * moving) * (1 - .7 * inside) * end); set(this.air.f.frequency, 330 + 260 * this.swell + 600 * run);
+      set(this.grind.g.gain, step(.03, .2, p) * (1 - step(.3, .42, p)) * .45 * moving * end, .08); set(this.grind.f.frequency, 150 + 240 * moving, .2);
+      set(this.roar.g.gain, run * (.03 + .26 * moving) * end); set(this.roar.f.frequency, 260 + 2600 * run * moving * (1 - .7 * inside));
       set(this.weight.g.gain, run * (.12 + .7 * moving) * end); set(this.weight.f.frequency, 90 + 150 * run);
 
-      const calm = 1 - step(.52, .7, p);
-      if (calm > .02 && T > this.breathAt) { this.breathe(calm * (1 + .5 * step(.1, .4, p) * (1 - open)), 1); this.breathAt = T + 3.33 + rand(0, .1); }   // same rhythm as his chest, closer once we are near him
-      if (Math.random() < dt * (.10 * end + 15 * open * moving)) this.stone(.35 + .65 * moving);
+      const calm = 1 - step(.84, .92, p);
+      if (calm > .02 && T > this.breathAt) { this.breathe(calm * (1 + .5 * step(.1, .36, p) + .9 * inside), 1); this.breathAt = T + 3.33 + rand(0, .1); }   // same rhythm as his chest, closer once we are near him
+      if (Math.random() < dt * (.10 * end * (1 - inside) + 3 * step(.03, .1, p) * (1 - step(.3, .4, p)) * moving)) this.stone(.35 + .65 * moving);
       const over = x => this.last < x && p >= x;
       if (over(.012)) { this.whoosh(1.5, .22, -.7, .5); this.stone(.8, .5); this.stone(.6, .9); }
-      if (over(.412)) this.whoosh(1.4, .34, .6, -.6);
-      if (over(.803)) this.exhale();
-      if (this.last > p && this.last - p < .2 && [.99, .79, .39].some(x => this.last > x && p <= x)) this.whoosh(1.2, .16, .4, -.4);   // going back up
+      if (over(.41)) this.whoosh(1.2, .36, .6, -.6);
+      if (over(.86)) this.exhale();
+      if (this.last > p && this.last - p < .2 && [.99, .75, .33].some(x => this.last > x && p <= x)) this.whoosh(1.2, .16, .4, -.4);   // going back up
     }
     this.last = p;
   }
