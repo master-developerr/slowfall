@@ -4,18 +4,21 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
 import { Score } from './sound.js';
 import { Body } from './body.js';
+import { Rocks, BEAM } from './rock.js';
 
 /* ------------------------------------------------------------------ tuning */
 const LOOK = {
-  maxPixelRatio: 1.75,          // raise to 2 for the sharpest picture, lower for speed
+  maxPixelRatio: 2,             // sharpness ceiling on high-density screens
+  minPixelRatio: 1,             // on a slow machine the page gives up effects first, and never goes below this
   parallax: [.55, .28],         // how far the camera drifts with the pointer, in metres
   maxScrollSpeed: .24,          // progress per second: keeps a hard flick cinematic
   streaks: 230,
-  gap: [4.25, 0],               // resting height of the rock ceiling and floor: raise the first to open the gap
+  gap: [5, 0],                  // resting height of the rock ceiling and floor: raise the first to open the gap
   rays: 1,                      // strength of the light rays in the opening
   // the brand hues, in order round the wheel (exactly 7). The opening light and the streaks are both made from these
   hues: ['#ff2f55', '#ff7a1f', '#ffc930', '#1fd99a', '#1fa8ff', '#6242ff', '#e03cff'],
@@ -23,9 +26,9 @@ const LOOK = {
   hueDrift: .022,               // how fast the colours travel round the wheel (turns per second)
   huePointer: .16,              // how far the pointer turns the wheel
 };
-/* desktop and phone load different files: [url, size in bytes for the progress bar] */
-const DESKTOP = { floor: ['assets/rock-floor.glb', 4.6e6], ceiling: ['assets/rock-ceiling.glb', 4.6e6], figure: ['assets/astronaut.glb', 2.0e6], detail: ['assets/detail.webp', 1.7e6] };
-const MOBILE = { floor: ['assets/mobile/rock-floor.glb', 1107176], ceiling: ['assets/mobile/rock-ceiling.glb', 1103244], figure: ['assets/mobile/astronaut.glb', 780940], detail: ['assets/mobile/detail.webp', 498370] };
+/* The mountains are ray-traced offline in 4K, one image per light, and laid over matching 3D geometry (see rock.js).
+   desk = landscape, port = portrait phones. Sizes in bytes drive the progress bar. */
+const FIGURE = { desk: ['assets/astronaut.glb', 1.7e6], port: ['assets/mobile/astronaut.glb', 780940] }, GRAIN = ['assets/mobile/detail.webp', 498370];
 
 /* ----------------------------------------------------------------- helpers */
 const $ = s => document.querySelector(s), root = document.documentElement;
@@ -34,7 +37,6 @@ const step = (a, b, x) => { x = clamp((x - a) / (b - a)); return x * x * (3 - 2 
 let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const phone = matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 600;
-const ASSETS = phone ? MOBILE : DESKTOP;
 root.classList.toggle('phone', phone);
 
 /* ---------------------------------------------------------------- renderer */
@@ -98,7 +100,7 @@ function weather(mat, { rock = 0, rim = 0, glint = 0, scale = 1, unit = 1, air =
         float dist = length(vW - cameraPosition);
         float f = 1. - exp(-max(0., dist - 5.5)*.052*(1. + .7*smoothstep(1., -3.5, vW.y)));
         gl_FragColor.rgb = mix(gl_FragColor.rgb, mist(vd), clamp(f, 0., 1.));
-        gl_FragColor.a = ${glint || !rock ? '.86' : '1. - .92*smoothstep(' + air.map(x => x.toFixed(1)) + ', dist)'};`);
+        gl_FragColor.a = 1.;`);
     if (rock) {
       s.fragmentShader = s.fragmentShader
         .replace('#include <map_fragment>', /* glsl */`#include <map_fragment>
@@ -215,37 +217,40 @@ const quadV = `varying vec2 v; void main(){ v = uv; gl_Position = vec4(position.
 //         They only show where there is air for them to cross, and the astronaut throws a shadow through them.
 // smear:  the streaks. Bright pixels dragged away from the vanishing point.
 class Rays extends Pass {
-  constructor() { super(); this.a = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType }); this.b = this.a.clone(); this.c = new THREE.Vector2(.5, .5); this.u = { day: { value: 0 }, smear: { value: 0 }, src: { value: new THREE.Vector2(.1, 1.4) }, man: { value: new THREE.Vector2(.5, .5) }, asp: { value: 1.7 }, reach: { value: 1 } };
+  constructor() { super(); this.a = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType }); this.b = this.a.clone(); this.c = new THREE.Vector2(.5, .5); this.u = { day: { value: 0 }, smear: { value: 0 }, src: { value: new THREE.Vector2(.1, 1.4) }, man: { value: new THREE.Vector2(.5, .5) }, asp: { value: 1.7 }, reach: { value: 1 }, nf: { value: new THREE.Vector2(.05, 140) }, eye: { value: new THREE.Vector3() }, tanV: { value: .3 } };
     this.m1 = new THREE.ShaderMaterial({ uniforms: { t: { value: null }, c: { value: this.c } }, vertexShader: quadV, depthTest: false,
       fragmentShader: `uniform sampler2D t; uniform vec2 c; varying vec2 v;
         void main(){ vec3 s = vec3(0.); vec2 dir = (v-c)*.55/20.; float w = 1., W = 0.;
           for(int i=0;i<20;i++){ vec4 q = texture2D(t, v-dir*float(i)); float l = max(q.r,max(q.g,q.b)); s += min(q.rgb*clamp(1.-q.a, 0., 1.)*smoothstep(1.9,3.6,l), vec3(7.))*w; W += w; w *= .955; }
           gl_FragColor = vec4(s/W, 1.); }` });
-    this.m2 = new THREE.ShaderMaterial({ uniforms: { t: { value: null }, sc: { value: null }, c: { value: this.c }, ...this.u, uT: U.uT, uHue: U.uHue, uHueK: U.uHueK, uHues: U.uHues }, vertexShader: quadV, depthTest: false,
-      fragmentShader: `${HUE} uniform sampler2D t, sc; uniform vec2 c, src, man; uniform float day, smear, asp, uT, reach; varying vec2 v;
-        float h(float n){ return fract(sin(n)*43758.5453); } float n1(float x){ float i=floor(x), f=fract(x); f=f*f*(3.-2.*f); return mix(h(i),h(i+1.),f); }
+    this.m2 = new THREE.ShaderMaterial({ uniforms: { t: { value: null }, dep: { value: null }, c: { value: this.c }, ...this.u, uT: U.uT, uHue: U.uHue, uHueK: U.uHueK, uHues: U.uHues }, vertexShader: quadV, depthTest: false,
+      fragmentShader: `${HUE} uniform float uT; ${BEAM} uniform sampler2D t; uniform highp sampler2D dep; uniform vec2 c, man, nf; uniform vec3 eye; uniform float day, smear, tanV; varying vec2 v;
         float h2(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); } float n2(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x),f.y); }
+        float smoke(vec2 q){ float s = 0., a = .5; for(int i=0;i<5;i++){ s += a*n2(q); q = mat2(1.6,1.2,-1.2,1.6)*q + uT*.02*float(i+1); a *= .5; } return s; }
         void main(){ vec3 o = vec3(0.);
           if(smear > .001){ vec3 s = vec3(0.); vec2 dir = (v-c)*.06/8.; for(int i=0;i<8;i++) s += texture2D(t, v-dir*float(i)).rgb; o += s*.125*smear; }
           if(day > .001){
-            vec2 A = vec2(asp, 1.), e = (v-src)*A; float r = length(e), a = atan(e.y, e.x);
-            // broad beams, finer ones inside them, and a slow flicker as rock dust crosses
-            float broad = smoothstep(.24, .92, n1(a*7.5 + uT*.030 + 3.)), mid = n1(a*24. - uT*.045 + 9.), fine = n1(a*88. + uT*.07);
-            float beam = broad*(.30 + 1.0*mid)*(.55 + .65*fine) + .20*mid*mid;
-            vec2 q = vec2(a*9., r*3.2 - uT*.05); float dust = .52 + .62*n2(q*1.7) + .34*n2(q*5.1 + uT*.04);
-            // his shadow, carried down the beam behind him
-            vec2 me = (man-src)*A, dn = normalize(me); float along = dot(e, dn), off = abs(e.x*dn.y - e.y*dn.x), R = length(me); float shade = 1. - .62*exp(-pow(off/.055, 2.))*smoothstep(R, R+.10, along)*smoothstep(R+1.1, R+.2, along);
-            float air = 1. - texture2D(sc, v).a; float fall = smoothstep(2.15*reach, .55, r);
-            vec3 col = mix(vec3(.86,.89,1.), hue(a*.80 + uHue + .05*(mid-.5))*2.35, uHueK*.9);
-            o += col*beam*dust*shade*air*fall*day; }
-          gl_FragColor = vec4(o, 1.); }` });
+            float z = texture2D(dep, v).r*2.-1., dist = 2.*nf.x*nf.y/(nf.y+nf.x - z*(nf.y-nf.x)), high = eye.y + (v.y*2.-1.)*tanV*dist;
+            // how much lit air lies in front of this pixel; the ceiling stands in front of the light, so it hides it
+            float air = mix(smoothstep(5.5, 16., dist), smoothstep(17., 34., dist), smoothstep(.6, 1.6, high));
+            vec2 e = (v-src)*vec2(asp, 1.); float r = length(e), a = atan(e.y, e.x);
+            vec2 me = (man-src)*vec2(asp, 1.), dn = normalize(me); float along = dot(e, dn), off = abs(e.x*dn.y - e.y*dn.x), R = length(me);
+            float shade = 1. - .66*exp(-pow(off/.05, 2.))*smoothstep(R, R+.10, along)*smoothstep(R+1.2, R+.2, along);
+            // three sheets of beams at different depths, sliding past each other, lit through drifting smoke
+            vec2 q = vec2(a*7., r*2.6); float s1 = smoke(q*1.3 + vec2(0., -uT*.045)), s2 = smoke(q*2.9 + vec2(uT*.03, -uT*.07) + 7.);
+            float b = beam(a, r, 0.)*(.40 + 1.15*s1) + .55*beam(a*1.04 + .02*eye.x, r, 11.)*(.30 + 1.3*s2)*smoothstep(8., 20., dist);
+            float dust = .72 + .56*s2; float fall = smoothstep(2.1*reach, .5, r);
+            vec3 col = mix(vec3(.86,.89,1.), hue(a*.80 + uHue)*2.35, uHueK*.92);
+            float hot = pow(b, 3.); o += (col*b + vec3(.9,.92,1.)*hot*.10)*dust*shade*air*fall*day; }
+          o += (h2(gl_FragCoord.xy + fract(uT)*37.) - .5)/255.*2.;
+          gl_FragColor = vec4(max(o, 0.), 1.); }` });
     this.m3 = new THREE.ShaderMaterial({ uniforms: { t: { value: null }, r: { value: this.b.texture } }, vertexShader: quadV, depthTest: false, fragmentShader: `uniform sampler2D t, r; varying vec2 v; void main(){ gl_FragColor = texture2D(t,v) + vec4(texture2D(r,v).rgb, 0.); }` });
     this.q = new FullScreenQuad(this.m1); }
-  setSize(w, h) { this.a.setSize(w >> 2, h >> 2); { const d = phone ? 3 : 2; this.b.setSize(Math.ceil(w / d), Math.ceil(h / d)); } this.u.asp.value = w / h; }
+  setSize(w, h) { this.a.setSize(w >> 2, h >> 2); { const d = phone ? 2 : 1; this.b.setSize(Math.ceil(w / d), Math.ceil(h / d)); } this.u.asp.value = w / h; }
   pass(r, m, to) { this.q.material = m; r.setRenderTarget(to); this.q.render(r); }
   render(r, w, rd) {
     if (this.u.smear.value > .001) { this.m1.uniforms.t.value = rd.texture; this.pass(r, this.m1, this.a); }
-    this.m2.uniforms.t.value = this.a.texture; this.m2.uniforms.sc.value = rd.texture; this.pass(r, this.m2, this.b);
+    this.m2.uniforms.t.value = this.a.texture; this.m2.uniforms.dep.value = rd.depthTexture; this.pass(r, this.m2, this.b);
     this.m3.uniforms.t.value = rd.texture; this.pass(r, this.m3, this.renderToScreen ? null : w); } }
 // lens: speed blur, colour fringing, filmic curve, grain, and the dissolve to pure white
 class Lens extends Pass {
@@ -257,41 +262,42 @@ class Lens extends Pass {
         if(blur > .002){ for(int i=0;i<10;i++){ float k = (float(i)+j)/10.*blur; vec2 o = d*k; c += vec3(texture2D(t, v-o*1.06).r, texture2D(t, v-o).g, texture2D(t, v-o*.94).b); } c /= 10.; }
         else { vec2 o = d*r2*ca*12.; o *= .14; c = vec3(texture2D(t, v-o).r, texture2D(t, v).g, texture2D(t, v+o).b); }
         c *= expo*mix(1., .42, smoothstep(.12, .95, r2)*(1.-white)); c = aces(c); c = mix(1.055*pow(max(c,0.), vec3(1./2.4))-.055, c*12.92, step(c, vec3(.0031308)));
-        c = mix(c, c*c*(3.-2.*c), .42); c += (h(gl_FragCoord.xy+fract(uT*1.7)*97.)-.5)*.030*(1.-white); float w = clamp(white*(1.9+r2*1.4) - r2*1.4 - .02, 0., 1.); c = mix(c, vec3(1.), w*w*(3.-2.*w)); if(white > .999) c = vec3(1.); gl_FragColor = vec4(c, 1.); }` })); }
+        c = mix(c, c*c*(3.-2.*c), .42); c += (h(gl_FragCoord.xy+fract(uT*1.7)*97.)-.5)*.014*(1.-white); float w = clamp(white*(1.9+r2*1.4) - r2*1.4 - .02, 0., 1.); c = mix(c, vec3(1.), w*w*(3.-2.*w)); if(white > .999) c = vec3(1.); gl_FragColor = vec4(c, 1.); }` })); }
   setSize(w, h) { this.u.asp.value = w / h; }
   render(r, w, rd) { this.u.t.value = rd.texture; r.setRenderTarget(this.renderToScreen ? null : w); this.q.render(r); } }
 
-const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: phone ? 2 : 4 }));
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: phone ? 2 : 4, depthTexture: new THREE.DepthTexture(4, 4, THREE.UnsignedIntType) }));
 const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), .4, .75, .95), rays = new Rays(), lens = new Lens();
 if (phone) { const size = bloom.setSize.bind(bloom); bloom.setSize = (w, h) => size(w >> 1, h >> 1); }
-composer.addPass(new RenderPass(scene, camera)); composer.addPass(rays); composer.addPass(bloom); composer.addPass(lens);
+composer.addPass(new RenderPass(scene, camera)); composer.addPass(rays); composer.addPass(bloom); composer.addPass(lens); const smaa = new SMAAPass(); if (!phone) composer.addPass(smaa);
 
-let ratio = Math.min(devicePixelRatio, phone ? 1.5 : LOOK.maxPixelRatio), W = 0, H = 0, fit = 1;
+let ratio = Math.min(devicePixelRatio, phone ? 1.75 : LOOK.maxPixelRatio), W = 0, H = 0, fit = 1;
 function resize() {
   W = canvas.clientWidth || innerWidth; H = canvas.clientHeight || innerHeight; camera.aspect = W / H;
-  camera.fov = W < H ? 44 : 34; U.uSun.value.set(W < H ? -.34 : -.52, W < H ? .62 : .56, -1).normalize(); fit = W < H ? clamp(.92 / (W / H) * .56, 1, 1.18) : 1; camera.updateProjectionMatrix();
-  renderer.setPixelRatio(ratio); renderer.setSize(W, H, false); composer.setPixelRatio(ratio); composer.setSize(W, H);
+  camera.fov = W < H ? 44 : 34; U.uSun.value.set(W < H ? -.34 : -.52, W < H ? .62 : .56, -1).normalize(); fit = W < H ? 8.6 / 7.3 : 1; camera.updateProjectionMatrix();
+  renderer.setPixelRatio(ratio); renderer.setSize(W, H, false); composer.setPixelRatio(ratio); composer.setSize(W, H); rocks.shared.res.value.set(Math.floor(W * ratio), Math.floor(H * ratio)); turn();
   dustU.px.value = H * ratio / (2 * Math.tan(camera.fov * Math.PI / 360)) * 2; stripeU.px.value = 1 / (H * ratio / (2 * Math.tan(camera.fov * Math.PI / 360)));
 }
 
 /* ----------------------------------------------------------------- loading */
-const got = {}; const total = Object.values(ASSETS).reduce((a, b) => a + b[1], 0);
+const got = {}; let total = 1;
 function progress() { const k = clamp(Object.values(got).reduce((a, b) => a + b, 0) / total); $('#load i').style.transform = `scaleX(${k})`; $('#load span').textContent = `Loading ${Math.round(k * 100)}%`; }
-async function bytes(name) {
-  const [url, size] = ASSETS[name], r = await fetch(url); if (!r.ok) throw new Error(`${url}: ${r.status}`);
-  if (!r.body) { const b = await r.arrayBuffer(); got[name] = size; progress(); return b; }
+async function bytes(url, size) {
+  const r = await fetch(url); if (!r.ok) throw new Error(`${url}: ${r.status}`);
+  if (!r.body) { const b = await r.arrayBuffer(); got[url] = size; progress(); return b; }
   const rd = r.body.getReader(), parts = []; let n = 0;
-  for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); n += value.length; got[name] = Math.min(size, n); progress(); }
-  got[name] = size; progress(); return new Blob(parts).arrayBuffer();
+  for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); n += value.length; got[url] = Math.min(size, n); progress(); }
+  got[url] = size; progress(); return new Blob(parts).arrayBuffer();
 }
 const gltf = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 // decode embedded textures through <img>, which also works under strict content security policies
 gltf.register(parser => { parser.textureLoader = new THREE.TextureLoader(parser.options.manager); return { name: 'img_textures' }; });
-const parse = async n => gltf.parseAsync(await bytes(n), '');
+const parse = b => gltf.parseAsync(b, '');
 const bitmap = async b => { const t = new THREE.Texture(await createImageBitmap(new Blob([b], { type: 'image/webp' }), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })); t.flipY = false; t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); t.needsUpdate = true; return t; };
 
-const world = { floor: new THREE.Group(), ceiling: new THREE.Group(), man: new THREE.Group() }, rockMat = {};
+const world = { floor: new THREE.Group(), ceiling: new THREE.Group(), man: new THREE.Group() };
 scene.add(world.floor, world.ceiling, world.man);
+const rocks = new Rocks({ floor: world.floor, ceil: world.ceiling, air: AIR, U, rays: rays.u, gap: LOOK.gap, renderer, phone });
 let mixer, idle, fall, body;
 // photograph the real cave once from where he floats, and use it as the reflection on visor, helmet and suit
 function reflections() {
@@ -302,22 +308,21 @@ function reflections() {
   const env = pm.fromCubemap(rt.texture).texture; world.man.traverse(o => { if (o.isMesh) { o.material.envMap = env; o.material.envMapIntensity = { Visor: 1.25, Helmet: 1.4, Suit: 1.45, Boots: 1.4, Metal: 1.4 }[o.material.name] ?? .8; } });
 }
 async function load() {
-  const [f, c, m, d] = await Promise.all([parse('floor'), parse('ceiling'), parse('figure'), bytes('detail').then(bitmap)]);
+  await rocks.manifest(); const first = view(); total = rocks.files(first).reduce((a, b) => a + b[1], FIGURE[phone ? 'port' : 'desk'][1] + GRAIN[1]);
+  const [m, d] = await Promise.all([bytes(...FIGURE[phone ? 'port' : 'desk']).then(parse), bytes(...GRAIN).then(bitmap), rocks.load(first, bytes, parse)]);
   d.wrapS = d.wrapT = THREE.RepeatWrapping; U.uDetail.value = d;
-  for (const [n, g] of [['floor', f], ['ceiling', c]]) g.scene.traverse(o => { if (!o.isMesh) return; const t = o.material; rockMat[n] = weather(t, { rock: 2.5, unit: o.getWorldScale(new THREE.Vector3()).x, air: n === 'ceiling' ? [15, 30] : [6.5, 17] })   /* undo mesh quantisation for the grain */; for (const k of ['map', 'normalMap', 'roughnessMap']) t[k].anisotropy = 8; t.aoMapIntensity = 1.15; o.receiveShadow = true; o.castShadow = n === 'floor' && !phone; });
-  world.floor.add(f.scene); world.ceiling.add(c.scene);
   m.scene.traverse(o => { if (!o.isMesh) return; const n = o.material.name; o.frustumCulled = false; o.castShadow = o.receiveShadow = true;
     weather(o.material, { rim: { Visor: .12, Helmet: .3, Suit: .34, Boots: .3 }[n] ?? .22, glint: { Visor: 26, Helmet: 9, Suit: 4.5, Boots: 5, Metal: 9 }[n] ?? 0 });
-    for (const k of ['normalMap', 'roughnessMap']) if (o.material[k]) o.material[k].anisotropy = 8; });
+    for (const k of ['normalMap', 'roughnessMap']) if (o.material[k]) o.material[k].anisotropy = 8; if (n === 'Suit') o.material.normalScale.multiplyScalar(.62); });
   world.man.add(m.scene); mixer = new THREE.AnimationMixer(m.scene);
   idle = mixer.clipAction(m.animations.find(a => a.name === 'Idle')); fall = mixer.clipAction(m.animations.find(a => a.name === 'Fall'));
   body = new Body(world.man, m.scene); idle.play(); fall.play(); fall.paused = true; fall.setEffectiveWeight(0);
 }
-// after the first frame is up, swap in the 4K normal maps on machines that can use them
-async function sharpen() {
-  if (phone || renderer.capabilities.maxTextureSize < 4096 || navigator.connection?.saveData) return;
-  for (const n of ['floor', 'ceiling']) { try { const r = await fetch(`assets/rock-${n}-normal-4k.webp`); if (!r.ok) return; const t = await bitmap(await r.arrayBuffer()), m = rockMat[n], old = m.normalMap; t.wrapS = old.wrapS; t.wrapT = old.wrapT; renderer.initTexture(t); m.normalMap = t; old.dispose(); } catch (e) { return; } }
-}
+// once the page is live, bring in the full 4K layers
+const sharpen = () => phone || navigator.connection?.saveData ? null : rocks.sharpen(rocks.view, bytes).catch(() => { /* the first set stays */ });
+// landscape and portrait have their own renders: turning a phone fetches the other one the first time
+const view = () => innerWidth < innerHeight ? 'port' : 'desk';
+async function turn() { const v = view(); if (rocks.view === v || !rocks.info) return; if (!rocks.show(v)) { try { await rocks.load(v, bytes, parse); } catch (e) { return; } rocks.show(view()) || 0; } if (live) sharpen(); }
 
 /* ------------------------------------------------------------ choreography */
 const TMP = new THREE.Color(), ptr = { x: 0, y: 0, sx: 0, sy: 0 }, look = new THREE.Vector3(), M = new THREE.Matrix4(), Q = new THREE.Quaternion(), Q2 = new THREE.Quaternion(), P3 = new THREE.Vector3(), S3 = new THREE.Vector3();
@@ -358,7 +363,7 @@ function pose(p, t, dt) {
   bloom.strength = .30 + .18 * glow + .5 * step(.66, .92, p);
   // opening: beams from a source above and outside the frame. Streaks: rays from the vanishing point
   const drift = camera.position.x * .05; rays.u.day.value = (W < H ? .38 : .44) * LOOK.rays * U.uDay.value; rays.u.src.value.set((W < H ? -.05 : .10) - drift, (W < H ? 1.22 : 1.38) - camera.position.y * .06); rays.u.reach.value = W < H ? .95 : 1;
-  P3.copy(world.man.position).project(camera); rays.u.man.value.set(P3.x * .5 + .5, P3.y * .5 + .5); rays.u.smear.value = .5 * glow * (1 - .6 * step(.18, .40, p));
+  P3.copy(world.man.position).project(camera); rays.u.man.value.set(P3.x * .5 + .5, P3.y * .5 + .5); rays.u.eye.value.copy(camera.position); rays.u.tanV.value = Math.tan(camera.fov * Math.PI / 360); rays.u.smear.value = .5 * glow * (1 - .6 * step(.18, .40, p));
   lens.u.blur.value = calm ? 0 : .34 * step(.40, .74, p) * (1 - step(.9, 1, p)) + .05 * step(.2, .4, p); lens.u.ca.value = .0016 + .006 * step(.3, .7, p);
   lens.u.white.value = calm ? step(.2, .9, p) : Math.pow(step(.66, .975, p), 1.7); lens.u.expo.value = 1.15 - .2 * step(.2, .4, p) + 1.2 * step(.76, .96, p);
 }
@@ -377,7 +382,10 @@ function frame(now) {
   renderer.shadowMap.autoUpdate = !phone; if (phone && count % 3 === 0) renderer.shadowMap.needsUpdate = true;
   pose(p, calm ? 0 : clock, calm ? 0 : dt); composer.render(dt);
   // step the resolution down if this machine cannot keep up
-  slow += raw > .024 ? 1 : 0; if (++count === 50) { if (slow > 26 && ratio > .7) { ratio = Math.max(.7, ratio * .84); resize(); } else if (slow > 26 && bloom.enabled) bloom.enabled = false; slow = count = 0; }
+  slow += raw > .026 ? 1 : 0; if (++count === 60) {
+    const floorR = Math.min(LOOK.minPixelRatio, devicePixelRatio);
+    if (slow > 34) { if (ratio > floorR + .02) { ratio = Math.max(floorR, ratio * .85); resize(); } else if (smaa.enabled && !phone) smaa.enabled = false; else bloom.enabled = false; }
+    slow = count = 0; }
 }
 addEventListener('scroll', read, { passive: true }); addEventListener('resize', () => { if (canvas.clientWidth !== W || canvas.clientHeight !== H) resize(); read(); });
 addEventListener('pointermove', e => { if (e.pointerType !== 'touch' && !calm) { ptr.x = e.clientX / innerWidth * 2 - 1; ptr.y = e.clientY / innerHeight * 2 - 1; } }, { passive: true });
@@ -396,8 +404,8 @@ document.addEventListener('visibilitychange', () => { if (score.ctx) document.hi
 
 const still = new URLSearchParams(location.search).has('still');   // ?still: no loop, frames on request
 load().then(async () => {
-  resize(); read(); p = target; pose(0, 0, 0); reflections(); pose(p, 0, 0);
-  if (still) { window.shot = (q, t = 3) => { ptr.sx = ptr.sy = 0; pose(q, t, 0); mixer.setTime(t); pose(q, t, 0); composer.render(.016); }; window.dbg = { scene, camera, world, U, renderer, pose, body: () => body, rays }; root.classList.add('ready'); return; }
+  rocks.show(view()); resize(); read(); p = target; pose(0, 0, 0); reflections(); pose(p, 0, 0);
+  if (still) { window.shot = (q, t = 3) => { ptr.sx = ptr.sy = 0; pose(q, t, 0); mixer.setTime(t); pose(q, t, 0); composer.render(.016); }; window.dbg = { scene, camera, world, U, renderer, pose, body: () => body, rays, rocks, sharpen, composer }; root.classList.add('ready'); return; }
   try { await renderer.compileAsync(scene, camera); } catch (e) { /* compiles on first draw instead */ }
-  root.classList.add('ready'); live = true; last = performance.now(); requestAnimationFrame(frame); setTimeout(sharpen, 1500);
+  root.classList.add('ready'); live = true; last = performance.now(); requestAnimationFrame(frame); setTimeout(sharpen, 900);
 }).catch(e => { console.error(e); $('#load span').textContent = 'The scene could not load. Reload to try again.'; });

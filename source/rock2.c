@@ -25,20 +25,25 @@ static float shard(float x,float y,int s,float*edge){int i=(int)floorf(x),j=(int
   if(v<m1){m2=m1;m1=v;}else if(v<m2)m2=v;}
  *edge=m2-m1;return m1-.12f;}
 
-static int ceilM;
+static float *SH1,*SH2,*SC1,*SC2;
+static float*ld(const char*f,long n){float*p=malloc(4*n);FILE*o=fopen(f,"rb");if(fread(p,4,n,o)!=(size_t)n)exit(3);fclose(o);return p;}
+static inline float tx(const float*A,int ch,int k,float u,float v){u=(u-floorf(u))*1024-.5f;v=(v-floorf(v))*1024-.5f;int i=floorf(u),j=floorf(v);float fx=u-i,fy=v-j;
+ #define TT(a,b) A[((((j+(b))&1023)*1024)+((i+(a))&1023))*ch+k]
+ return mixf(mixf(TT(0,0),TT(1,0),fx),mixf(TT(0,1),TT(1,1),fx),fy);}
+static int ceilM,macroOnly;
 // world window for the erosion grid
 static const float X0=-32,X1=32,Z0=-38,Z1=10;
 #define EN 2048
-static float*H;
+static float*H,*HB;
 static float macro(float x,float z){
  float wx=x+1.4f*fbm(x*.16f,z*.16f,3,5),wz=z+1.4f*fbm(x*.16f+9,z*.16f+4,3,8);
  if(!ceilM){
   float far=ss(-3,-26,z);
-  float h=-3.75f;
+  float h=-4.0f;
   // valley under the figure, shoulders rising to both sides
   float side=fabsf(wx+.35f);
   h+=.95f*ss(1.6f,7.5f,side)*(1-.35f*far);
-  h+=(ridged(wx*.13f,wz*.13f,5,21)-.42f)*mixf(1.8f,4.4f,far);
+  h+=(ridged(wx*.13f,wz*.13f,5,21)-.42f)*mixf(2.2f,5.9f,far);
   // left alp and right crest
   float d=hypotf((wx+5.2f)*.8f,(wz+5.f)*.75f);h+=2.2f*expf(-d*d*.16f);
   d=hypotf((wx-4.9f)*.8f,(wz+3.2f)*.9f);h+=1.35f*expf(-d*d*.22f);
@@ -49,21 +54,22 @@ static float macro(float x,float z){
   return h;}
  // ceiling: returned as depth below the roof line (positive = hangs lower)
  float h=.15f;
- h+=(ridged(wx*.17f,wz*.17f,6,51)-.38f)*2.7f;
- float d=hypotf((wx-5.4f)*.62f,(wz+2.4f)*.55f);h+=3.35f*expf(-d*d*.20f);
- d=hypotf((wx+6.6f)*.5f,(wz+4.6f)*.5f);h+=1.7f*expf(-d*d*.22f);
+ h+=(ridged(wx*.15f,wz*.15f,5,51)-.40f)*4.3f;
+ float d=hypotf((wx-5.4f)*.62f,(wz+2.4f)*.55f);h+=3.9f*expf(-d*d*.22f);
+ d=hypotf((wx+6.6f)*.5f,(wz+4.6f)*.5f);h+=2.9f*expf(-d*d*.26f);
  d=hypotf((wx-9.5f)*.35f,(wz+10.f)*.35f);h+=3.6f*expf(-d*d*.35f);
  d=hypotf((wx+12.f)*.35f,(wz+13.f)*.35f);h+=3.2f*expf(-d*d*.35f);
  // the cleft that lets light down on the figure
  float cx=wx+.2f+.5f*sinf(wz*.35f);h-=3.4f*expf(-cx*cx*.34f)*ss(-16,-1,z);
  h-=2.6f*ss(1.5f,6.f,z);
- h=h*mixf(1.f,.62f,ss(-5,-16,z))-3.2f*ss(-7,-22,z);
+ h=h*mixf(1.f,.80f,ss(-5,-16,z))-2.6f*ss(-7,-22,z);
  return h;}
 static float smp(const float*A,int N,float u,float v){u=cl(u,0,1)*(N-1);v=cl(v,0,1)*(N-1);int i=(int)u,j=(int)v;if(i>N-2)i=N-2;if(j>N-2)j=N-2;float fx=u-i,fy=v-j;
  // Catmull-Rom for smooth normals
  float c[4];for(int b=-1;b<=2;b++){int jj=j+b;jj=jj<0?0:jj>N-1?N-1:jj;float p[4];for(int a=-1;a<=2;a++){int ii=i+a;ii=ii<0?0:ii>N-1?N-1:ii;p[a+1]=A[jj*(long)N+ii];}
   c[b+1]=p[1]+.5f*fx*(p[2]-p[0]+fx*(2*p[0]-5*p[1]+4*p[2]-p[3]+fx*(3*(p[1]-p[2])+p[3]-p[0])));}
  return c[1]+.5f*fy*(c[2]-c[0]+fy*(2*c[0]-5*c[1]+4*c[2]-c[3]+fy*(3*(c[1]-c[2])+c[3]-c[0])));}
+static void blur(float*A,int N,int r);
 static void erode(int drops){int N=EN;float cell=(X1-X0)/N;
  for(long i=0;i<(long)N*N;i++)H[i]/=cell; // work in cell units
  int R=3;float bw[49];float s=0;for(int b=-R;b<=R;b++)for(int a=-R;a<=R;a++){float w=fmaxf(0,R+.3f-sqrtf(a*a+b*b));bw[(b+R)*7+a+R]=w;s+=w;}for(int i=0;i<49;i++)bw[i]/=s;
@@ -82,23 +88,28 @@ static void erode(int drops){int N=EN;float cell=(X1-X0)/N;
    sp=sqrtf(fmaxf(0,sp*sp-dh*4));sp=fminf(sp,6);wa*=.985f;}}
  for(long i=0;i<(long)N*N;i++)H[i]*=cell;}
 // trapezoid parametrisation: texels follow the camera frustum
-static void par(float u,float v,float*x,float*z){float t=mixf(v,v*v,.72f);*z=mixf(9.f,-36.f,t);float W=mixf(13.f,60.f,powf(t,.8f));*x=(u-.5f)*W;}
+static void par(float u,float v,float*x,float*z){float t=mixf(v,v*v,.70f);*z=mixf(6.5f,-36.f,t);float W=mixf(14.f,60.f,powf(t,.8f));*x=(u-.5f)*W;}
+static float terr(float h,float x,float z){float s=.62f,o=.35f*fbm(x*.22f,z*.22f,3,131)+.06f*x*.4f;float t=(h+o)/s,f=t-floorf(t);float g=ss(.0f,.42f,f)*.80f+.20f*f;return mixf(h,(floorf(t)+g)*s-o,.58f*ss(-.35f,.15f,fbm(x*.3f+4,z*.3f,3,133)));}
+static float Hsm(float x,float z){return smp(HB,EN,(x-X0)/(X1-X0),(z-Z0)/(Z1-Z0));}
 static float Hs(float x,float z){return smp(H,EN,(x-X0)/(X1-X0),(z-Z0)/(Z1-Z0));}
-typedef struct{float h,crack,vein,strat;}rk;
-static rk relief(float x,float z,float base,float slope){rk r;float e1,e2,e3,e4;
- float qx=x+.35f*fbm(x*.9f,z*.9f,3,71),qz=z+.35f*fbm(x*.9f+5,z*.9f+3,3,73);
- float yy=base*.55f;
- float a=shard((qx+yy*.4f)*.50f,(qz+yy*.4f)*.50f,81,&e1)*.95f;       // big ridged planes
- float b=-shard((qx-yy*.5f)*1.25f,(qz+yy*.5f)*1.25f,83,&e2)*.30f;    // boulders and ledges
- float c=shard((qx+yy)*3.3f,(qz-yy*.6f)*3.3f,87,&e3)*.105f;
- float d=-shard((qx-yy)*8.5f,(qz+yy)*8.5f,89,&e4)*.019f;
- float hard=.45f+.55f*ss(.15f,.8f,slope);
- float m=ss(-.2f,.25f,fbm(x*.33f,z*.33f,3,91));
- float cr=ss(.10f,0,e2)*.55f*(.3f+.7f*m)+ss(.09f,0,e3)*.35f*m;
- float g=fbm(x*22,z*22,5,95)*.010f+fbm(x*70,z*70,3,97)*.003f;
- float st=sinf((base+a*.4f+.25f*fbm(x*.5f,z*.5f,3,99))*11.f);
- r.h=(a+b*(.45f+.55f*m)+c*(.35f+.65f*m)+d*(.3f+.7f*m))*hard-cr*.022f+g+st*.010f*hard;
- r.crack=cl(cr,0,1)*.8f;r.vein=ss(.03f,0,fabsf(fbm(qx*.8f+3,qz*.8f,5,101)))*ss(.05f,.25f,fbm(x*.3f,z*.3f,2,103));r.strat=st;return r;}
+typedef struct{float h,crack,vein,strat;float c[3];}rk;
+// scanned rock pressed into the sculpt. Walls take the layered cliff scan (its beds stay level), flats take the rubble scan
+static void scan(float x,float y,float z,v3 n,float t,float ox,float*h,float*c,float wall,int big){int col=1;
+ float ax=fabsf(n.x),az=fabsf(n.z);ax=ax*ax*ax*ax;az=az*az*az*az;float k=ax/(ax+az+1e-6f);k=ss(.25f,.75f,k);
+ float v=-y/t+ox*.37f,u1=z/t+ox,u2=x/t+ox*.7f,fu=x/(t*.82f)+ox,fv=z/(t*.82f)-ox;
+ *h=wall*(k*tx(SH1,1,0,u1,v)+(1-k)*tx(SH1,1,0,u2,v))+(1-wall)*(big?tx(SH1,1,0,fu*.86f+fv*.5f,fv*.86f-fu*.5f):tx(SH2,1,0,fu,fv));
+ if(col)for(int q=0;q<3;q++)c[q]=wall*(k*tx(SC1,3,q,u1,v)+(1-k)*tx(SC1,3,q,u2,v))+(1-wall)*(big?tx(SC1,3,q,fu*.86f+fv*.5f,fv*.86f-fu*.5f):tx(SC2,3,q,fu,fv));}
+static rk relief(float x,float z,float base,v3 n,float slope){rk r;float e1;
+ float qx=x+.30f*fbm(x*.7f,z*.7f,3,71),qz=z+.30f*fbm(x*.7f+5,z*.7f+3,3,73);
+ float yy=base+.16f*fbm(x*.45f,z*.45f,3,99);
+ float wall=ss(.42f,.95f,slope+.25f*fbm(x*1.3f,z*1.3f,3,75));
+ float a=shard((qx+yy*.25f)*.42f,(qz+yy*.25f)*.42f,81,&e1);
+ float h1,h2,h3,c1[3],c2[3],c3[3];float tilt=.10f*x;
+ scan(qx,yy+tilt,qz,n,5.2f,.13f,&h1,c1,wall,1);scan(x,yy+tilt,z,n,1.9f,.61f,&h2,c2,wall,1);scan(x,yy+tilt,z,n,.62f,.29f,&h3,c3,wall,0);
+ r.h=a*.30f+h1*mixf(.42f,.80f,wall)+h2*mixf(.13f,.22f,wall)+h3*.030f;
+ float cav=ss(-.12f,-.5f,h1)*.6f+ss(-.15f,-.5f,h2)*.4f;r.crack=cl(cav,0,1);r.strat=0;r.vein=0;
+ for(int q=0;q<3;q++)r.c[q]=powf(c1[q]*c1[q]*c2[q]*c2[q]*c3[q],.2f);
+ return r;}
 static v3 sub(v3 a,v3 b){return(v3){a.x-b.x,a.y-b.y,a.z-b.z};}
 static v3 crs(v3 a,v3 b){return(v3){a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};}
 static float dt(v3 a,v3 b){return a.x*b.x+a.y*b.y+a.z*b.z;}
@@ -110,28 +121,35 @@ static void blur(float*A,int N,int r){float*T=malloc(sizeof(float)*N*(long)N);
  #pragma omp parallel for
  for(int x=0;x<N;x++){float s=0;for(int i=-r;i<=r;i++)s+=T[(i<0?0:i)*(long)N+x];for(int y=0;y<N;y++){A[y*(long)N+x]=s/(2*r+1);int o=y-r,n=y+r+1;s+=T[(n>N-1?N-1:n)*(long)N+x]-T[(o<0?0:o)*(long)N+x];}}
  free(T);}
-int main(int c,char**v){ceilM=!strcmp(v[1],"ceil");int S=atoi(v[2]),G=atoi(v[3]);char fn[256];float sg=ceilM?-1:1;
+int main(int c,char**v){SH1=ld("h1.f32",1<<20);SH2=ld("h2.f32",1<<20);SC1=ld("c1.f32",3<<20);SC2=ld("c2.f32",3<<20);ceilM=!strcmp(v[1],"ceil");macroOnly=getenv("MACRO")!=0;int S=atoi(v[2]),G=atoi(v[3]);char fn[256];float sg=ceilM?-1:1;
  H=malloc(sizeof(float)*EN*(long)EN);
  #pragma omp parallel for schedule(dynamic,16)
  for(int j=0;j<EN;j++)for(int i=0;i<EN;i++)H[j*(long)EN+i]=macro(X0+(X1-X0)*i/(EN-1.f),Z0+(Z1-Z0)*j/(EN-1.f));
- erode(ceilM?260000:900000);
+ erode(ceilM?60000:200000);
+ {float*T=malloc(sizeof(float)*EN*(long)EN);
+ #pragma omp parallel for
+ for(int j=0;j<EN;j++)for(int i=0;i<EN;i++)T[j*(long)EN+i]=terr(H[j*(long)EN+i],X0+(X1-X0)*i/(EN-1.f),Z0+(Z1-Z0)*j/(EN-1.f));free(H);H=T;HB=malloc(sizeof(float)*EN*(long)EN);memcpy(HB,H,sizeof(float)*EN*(long)EN);for(int k=0;k<3;k++)blur(HB,EN,macroOnly?10:9);}
  // large-scale occlusion on a coarse grid
  int A=768;float*AO=malloc(sizeof(float)*A*A);
  #pragma omp parallel for schedule(dynamic,8)
  for(int j=0;j<A;j++)for(int i=0;i<A;i++){float x=X0+(X1-X0)*i/(A-1.f),z=Z0+(Z1-Z0)*j/(A-1.f),h=Hs(x,z),o=0;for(int k=0;k<16;k++){float an=(k+.5f)*.3926991f,mx=0;float ca=cosf(an),sa=sinf(an);for(float d=.08f;d<5;d*=1.38f){float t=(Hs(x+ca*d,z+sa*d)-h)/d*(1-d/6);if(t>mx)mx=t;}o+=mx/sqrtf(1+mx*mx);}AO[j*A+i]=1-o/16;}
- v3*P=malloc(sizeof(v3)*S*(long)S);float*cr=malloc(4*S*(long)S),*ve=malloc(4*S*(long)S),*st=malloc(4*S*(long)S);
+ v3*P=malloc(sizeof(v3)*S*(long)S);float*CC=malloc(12*S*(long)S);float*cr=malloc(4*S*(long)S),*ve=malloc(4*S*(long)S),*st=malloc(4*S*(long)S);
  #pragma omp parallel for schedule(dynamic,16)
- for(int j=0;j<S;j++)for(int i=0;i<S;i++){float x,z;par((i+.5f)/S,(j+.5f)/S,&x,&z);float e=.06f;float h=Hs(x,z);float gx=(Hs(x+e,z)-Hs(x-e,z))/(2*e),gz=(Hs(x,z+e)-Hs(x,z-e))/(2*e);float sl=sqrtf(gx*gx+gz*gz);
-  rk r=relief(x,z,h,sl);long q=j*(long)S+i;
+ for(int j=0;j<S;j++)for(int i=0;i<S;i++){float x,z;par((i+.5f)/S,(j+.5f)/S,&x,&z);float e=.12f;float h=Hsm(x,z);float gx=(Hsm(x+e,z)-Hsm(x-e,z))/(2*e),gz=(Hsm(x,z+e)-Hsm(x,z-e))/(2*e);float res=Hs(x,z)-h;float sl=sqrtf(gx*gx+gz*gz);
+  float nl=1/sqrtf(1+gx*gx+gz*gz);rk r=relief(x,z,h*sg,(v3){-gx*nl,nl,-gz*nl},sl);if(macroOnly)r.h=0;long q=j*(long)S+i;
   // push fractures out along the surface normal so walls get overhangs
-  float L=1/sqrtf(1+sl*sl);float k=r.h;float lim=.55f*fminf(1,1.1f/(sl+1e-4f));gx*=lim;gz*=lim;
-  P[q]=(v3){x-gx*L*k,sg*(h+k*L),z-gz*L*k};cr[q]=r.crack;ve[q]=r.vein;st[q]=r.strat;}
+  float L=1/sqrtf(1+sl*sl);float k=r.h;h+=res*.0f;
+  P[q]=(v3){x-gx*L*k,sg*(h+k*L),z-gz*L*k};cr[q]=r.crack;for(int k_=0;k_<3;k_++)CC[q*3+k_]=r.c[k_];ve[q]=r.vein;st[q]=r.strat;}
  // render mesh sampled from the prefiltered sculpt
  float*bx[3];for(int k=0;k<3;k++){bx[k]=malloc(4*S*(long)S);for(long q=0;q<(long)S*S;q++)bx[k][q]=k==0?P[q].x:k==1?P[q].y:P[q].z;int r=S/G/3;if(r<1)r=1;blur(bx[k],S,r);}
  v3*M=malloc(sizeof(v3)*(G+1)*(G+1)),*MN=malloc(sizeof(v3)*(G+1)*(G+1));
  for(int j=0;j<=G;j++)for(int i=0;i<=G;i++){float u=(float)i/G*S-.5f,w=(float)j/G*S-.5f;float o[3];for(int k=0;k<3;k++)o[k]=smp(bx[k],S,u/(S-1),w/(S-1));M[j*(G+1)+i]=(v3){o[0],o[1],o[2]};}
  #define MM(i,j) M[(j)*(G+1)+(i)]
  for(int j=0;j<=G;j++)for(int i=0;i<=G;i++){int a=i>0?i-1:i,b=i<G?i+1:i,d=j>0?j-1:j,e=j<G?j+1:j;v3 n=nrm(crs(sub(MM(b,j),MM(a,j)),sub(MM(i,e),MM(i,d))));if(n.y*sg<0){n.x=-n.x;n.y=-n.y;n.z=-n.z;}MN[j*(G+1)+i]=n;}
+{int HM=c>5?atoi(v[5]):0;if(HM){float*o=malloc(12L*(HM+1)*(HM+1));
+ #pragma omp parallel for
+ for(int j=0;j<=HM;j++)for(int i=0;i<=HM;i++){float x=(float)i/HM*S-.5f,y=(float)j/HM*S-.5f;int a=cl(floorf(x),0,S-2),b=cl(floorf(y),0,S-2);float fx=cl(x-a,0,1),fy=cl(y-b,0,1);v3 p=lp(lp(P[b*(long)S+a],P[b*(long)S+a+1],fx),lp(P[(b+1)*(long)S+a],P[(b+1)*(long)S+a+1],fx),fy);float*w=o+3*(j*(long)(HM+1)+i);w[0]=p.x;w[1]=p.y;w[2]=p.z;}
+ snprintf(fn,256,"%s_hi.bin",v[4]);FILE*f=fopen(fn,"wb");fwrite(o,12,(HM+1L)*(HM+1),f);fclose(f);free(o);}}
  snprintf(fn,256,"%s_mesh.bin",v[4]);FILE*f=fopen(fn,"wb");fwrite(M,sizeof(v3),(G+1)*(G+1),f);fwrite(MN,sizeof(v3),(G+1)*(G+1),f);fclose(f);
  uint8_t*N8=malloc(3L*S*S),*C8=malloc(3L*S*S),*O8=malloc(3L*S*S);
  // cavity from two blur radii of the hi-res height
@@ -147,11 +165,10 @@ int main(int c,char**v){ceilM=!strcmp(v[1],"ceil");int S=atoi(v[2]),G=atoi(v[3])
   float x=P[q].x,z=P[q].z,hh=sg*P[q].y;float c1=cl((hh-b1[q])*22,-1,1),c2=cl((hh-b2[q])*3.2f,-1,1);
   float ao=smp(AO,A,(x-X0)/(X1-X0),(z-Z0)/(Z1-Z0));ao=cl(ao,0,1)*cl(1+.55f*fminf(c1,0)+.6f*fminf(c2,0),0,1)*(1-.45f*cr[q]);
   float up=n.y*sg;float tone=fbm(x*.7f,z*.7f,5,111),tn2=fbm(x*3.1f,z*3.1f,4,113),grain=fbm(x*40,z*40,3,115);
-  float L=.215f+.10f*tone+.07f*tn2+.07f*grain+.018f*st[q]+.10f*fmaxf(c1,0)+.05f*fmaxf(c2,0);
-  float dust=ss(.72f,.95f,up)*ss(-.2f,.25f,tn2+tone);L=mixf(L,.40f+.08f*grain,dust*(ceilM?0:.5f));L*=1-.5f*cr[q];L=mixf(L,.62f,ve[q]*.45f);L=cl(L,.03f,.9f);
-  float warm=.5f+.9f*tone;float R=L*(1+.05f*warm),Gc=L*(1+.005f*warm),Bl=L*(1.05f-.05f*warm);
+  float m_=(.80f+.55f*tone+.25f*tn2)*(1+.35f*fmaxf(c1,0)+.18f*c2)*(1-.55f*cr[q]);float dust=ss(.80f,.97f,up)*ss(-.2f,.3f,tn2+tone)*(ceilM?0:.35f);
+  float R=cl(mixf(CC[q*3+2]*m_,.30f,dust),.02f,.85f),Gc=cl(mixf(CC[q*3+1]*m_,.295f,dust),.02f,.85f),Bl=cl(mixf(CC[q*3]*m_,.285f,dust),.02f,.85f);
   #define SR(x) (uint8_t)(255*powf(cl(x,0,1),1/2.2f)+.5f)
-  C8[q*3]=SR(R*.72f);C8[q*3+1]=SR(Gc*.72f);C8[q*3+2]=SR(Bl*.72f);
+  C8[q*3]=SR(R);C8[q*3+1]=SR(Gc);C8[q*3+2]=SR(Bl);
   float wet=ss(.05f,.32f,fbm(x*.55f+7,z*.55f,4,121)-.2f*c2);float ro=cl(.80f+.14f*grain-.42f*wet*(1-dust)-.05f*c1,.24f,1);
   O8[q*3]=(uint8_t)(255*ao);O8[q*3+1]=(uint8_t)(255*ro);O8[q*3+2]=0;}
  const char*nm[3]={"normal","color","orm"};uint8_t*im[3]={N8,C8,O8};for(int k=0;k<3;k++){snprintf(fn,256,"%s_%s.ppm",v[4],nm[k]);f=fopen(fn,"wb");fprintf(f,"P6\n%d %d\n255\n",S,S);fwrite(im[k],1,3L*S*S,f);fclose(f);}
