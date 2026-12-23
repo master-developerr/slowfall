@@ -47,12 +47,13 @@ def swing(a,b):
     q=Vector(a).rotation_difference(Vector(b)); return np.array(q.to_matrix())
 dirr=lambda b: nz(J[bones[b]['tail']]-J[bones[b]['head']])
 # x = his left(+), y = back(+), z = up.  Neutral body posture: hips and knees part-flexed, arms floating forward and out
-# seated on the edge of a rock: hips and knees near a right angle, spine stacked, one arm pointing down to the scroll
-NBP={'spine':(2.5,2.5,2,1,0),'yaw':0.,'neck':(3,-3,4),
- 'L':dict(ua=(.40,-.26,-.88),fa=(-.16,-.88,-.44),th=(.21,-.97,-.10),sh=(.05,-.14,-.99),ft=10),
- 'R':dict(ua=(-.80,-.52,-.30),fa=(-.38,-.62,-.68),th=(-.20,-.97,-.13),sh=(-.03,.20,-.98),ft=16),
- 'point':'R'}
-FALL=NBP
+NBP={'spine':(1.5,1.5,2,2,1.5),'yaw':1.2,'neck':(3,-2,-5),
+ 'L':dict(ua=(.76,-.34,-.56),fa=(.50,-.72,.42),th=(.22,-.66,-.72),sh=(.10,.36,-.93),ft=16),
+ 'R':dict(ua=(-.74,-.20,-.64),fa=(-.76,-.52,-.02),th=(-.17,-.36,-.92),sh=(-.10,.52,-.85),ft=22)}
+# falling: arms and legs trail behind the direction of travel, still inside joint limits
+FALL={'spine':(4,4,4,3,3),'yaw':-1.5,'neck':(6,4,4),
+ 'L':dict(ua=(.83,-.22,.42),fa=(.50,-.42,.76),th=(.30,-.86,-.40),sh=(.16,.42,-.89),ft=26),
+ 'R':dict(ua=(-.80,-.30,.30),fa=(-.55,-.56,.62),th=(-.26,-.70,-.66),sh=(-.16,.66,-.73),ft=30)}
 def globals_(T):
     g={};P={}
     for i,b in enumerate(('spine05','spine04','spine03','spine02','spine01')): P[b]=R('Z',T['yaw'])@R('X',T['spine'][i])
@@ -64,9 +65,7 @@ def globals_(T):
         P['clavicle.'+sd]=R('Y',-c*14*up); P['shoulder01.'+sd]=R('Y',-c*10*up)
         for f in range(1,6):
             for j in range(1,4):
-                k=(9+2.4*f)*(.55 if f==1 else 1)*(1 if sd=='L' else 1.2)
-                if T.get('point')==sd: k={1:(14,20,24),2:(-10,0,0),3:(74,84,50),4:(80,88,52),5:(82,88,52)}[f][j-1]
-                P[f'finger{f}-{j}.{sd}']=('curl',k)
+                k=(9+2.4*f)*(.55 if f==1 else 1)*(1 if sd=='L' else 1.2); P[f'finger{f}-{j}.{sd}']=('curl',k)
     for b in order:
         p=bones[b]['parent']; gp=g[p] if p else np.eye(3); r=P.get(b)
         sd=b[-1]; t=T.get(sd)
@@ -124,7 +123,7 @@ bf=[(f,u) for g,f,u in F if g=='body']; tf=[(f,u) for g,f,u in F if g=='helper-t
 bidx=np.array(sorted({i for f,_ in bf for i in f})); kd=cKDTree(V[bidx])
 ank=J[bones['foot.L']['head']][2]; hip=J[bones['upperleg01.L']['head']][2]; nk=J[bones['neck01']['head']][2]; kn=J[bones['lowerleg01.L']['head']][2]
 sho=J[bones['upperarm01.L']['head']]; elb=J[bones['lowerarm01.L']['head']]; wri=J[bones['wrist.L']['head']]
-print('root',head['root'],'hipL',head['upperleg01.L'],'kneeL',head['lowerleg01.L'],'footR',head['foot.R'],'handL',head['wrist.L'],'handR',head['wrist.R'],'idx',tail['finger2-3.R'] if 'finger2-3.R' in tail else '');print('height',V[bidx][:,2].max()-V[bidx][:,2].min())
+print('height',V[bidx][:,2].max()-V[bidx][:,2].min())
 def sel(o): bpy.ops.object.select_all(action='DESELECT'); o.select_set(True); bpy.context.view_layer.objects.active=o
 def apply(o,t,**k):
     m=o.modifiers.new('m',t)
@@ -339,6 +338,6 @@ hinge={}
 for sd in 'LR':
     for k,(a,b,c_) in {'elbow':('upperarm01','lowerarm01','wrist'),'knee':('upperleg01','lowerleg01','foot')}.items():
         p=[np.array(head[x+'.'+sd]) for x in(a,b,c_)];u,v=nz(p[1]-p[0]),nz(p[2]-p[1]);hinge[b+'.'+sd]=nz(np.cross(u,v)).tolist()+[math.degrees(math.acos(u@v))]
-json.dump({'head':{b:list(map(float,head[b])) for b in KEEP},'tail':{b:list(map(float,tail[b])) for b in KEEP},'par':par,'keep':KEEP,'fall':RD,'hinge':hinge},open(OUT+'skel3.json','w'))
+json.dump({'head':{b:list(map(float,head[b])) for b in KEEP},'tail':{b:list(map(float,tail[b])) for b in KEEP},'par':par,'keep':KEEP,'fall':RD,'hinge':hinge},open(OUT+'skel2.json','w'))
 print('flexion',{k:round(v[3]) for k,v in hinge.items()})
-bpy.ops.wm.save_as_mainfile(filepath=OUT+'sit_sim.blend');print('done',round(time.time()-t0))
+bpy.ops.wm.save_as_mainfile(filepath=OUT+'astro_sim.blend');print('done',round(time.time()-t0))

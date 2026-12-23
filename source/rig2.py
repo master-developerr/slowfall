@@ -1,8 +1,8 @@
 import bpy,json,math,numpy as np
 from mathutils import Vector,Quaternion,Matrix
 from scipy.spatial import cKDTree
-bpy.ops.wm.open_mainfile(filepath='sit_sim.blend');S=bpy.context.scene;S.render.fps=30
-K=json.load(open('skel3.json'));keep=K['keep'];nm=lambda s:s.replace('.','_')
+bpy.ops.wm.open_mainfile(filepath='astro_sim.blend');S=bpy.context.scene;S.render.fps=30
+K=json.load(open('skel2.json'));keep=K['keep'];nm=lambda s:s.replace('.','_')
 for o in list(S.objects):
     if o.type!='MESH':bpy.data.objects.remove(o)
 # ---- join by material
@@ -46,23 +46,28 @@ def eul(ax,ay,az):return Quaternion((0,0,1),math.radians(az))@Quaternion((0,1,0)
 def act(n):arm.animation_data_create();arm.animation_data.action=bpy.data.actions.new(n)
 def key(f):
     for p in pb:p.keyframe_insert('rotation_quaternion',frame=f)
-# ---- Idle: 10 s seamless. He sits, breathes, looks about, swings a boot, and taps the air to point down
+# ---- Idle: 10 s seamless. Ball joints drift on three axes, elbows/knees only fold on their own hinge, breathing drives the chest
 act('Idle');N=300;si=lambda t,h,p:math.sin(h*t-p)
-tap=lambda x:math.exp(-((x-.5)/.085)**2)                # one soft push per window
-for f in range(0,N+1,3):
-    u=f/N;t=u*2*math.pi;br=si(t,3,0);pt=sum(tap((u*10-c)/1.1+.5) for c in(1.6,2.7,6.8,7.9))
-    setq('spine04',eul(.5*si(t,1,.3),.5*si(t,1,1.2),.7*si(t,1,2)));setq('spine02',eul(-.8*br+.5*si(t,1,.5)+1.2*pt,.5*si(t,1,1.4),.6*si(t,1,2.2)));setq('spine01',eul(-.7*br+.8*pt,0,.5*si(t,1,2.4)))
-    setq('neck01',eul(.5*br+2.2*pt,0,1.2*si(t,1,2.6)));setq('head',eul(1.2*si(t,1,1.1)+4.5*pt,1.6*si(t,1,.4),5*si(t,1,2.9)*(1-min(1,pt)*.8)))
+for f in range(0,N+1,6):
+    t=f/N*2*math.pi;br=si(t,3,0)
+    setq('spine04',eul(.9*si(t,1,.3),.7*si(t,1,1.2),.8*si(t,1,2)));setq('spine02',eul(-.9*br+.8*si(t,1,.5),.6*si(t,1,1.4),.7*si(t,1,2.2)));setq('spine01',eul(-.7*br,.0,.6*si(t,1,2.4)))
+    setq('neck01',eul(.6*br+1.2*si(t,1,.9),0,1.5*si(t,1,2.6)));setq('head',eul(1.5*si(t,1,1.1),1.3*si(t,1,.4),4.2*si(t,1,2.9)))
     for c,sd,p in((1,'L',0),(-1,'R',1.9)):
-        P=sd=='R';setq('clavicle.'+sd,eul(0,-c*.9*br,0))
-        k=.35 if not P else .8
-        setq('upperarm01.'+sd,eul(k*1.6*si(t,1,p)-(6.5*pt if P else 0),c*(k*1.5*si(t,1,p+.9)-.6*br),c*k*1.2*si(t,1,p+1.6)))
-        a=K['hinge']['lowerarm01.'+sd];setq('lowerarm01.'+sd,Quaternion(Vector(a[:3]),math.radians(k*2.4*si(t,1,p+.6)-(15*pt if P else 0))))
-        setq('wrist.'+sd,eul(k*2*si(t,1,p+1.3)+(7*pt if P else 0),k*2*si(t,1,p+2),0))
-        if not P:
-            for i in range(1,6):setq(f'finger{i}-1.{sd}',eul(2*si(t,1,p+1.5+i*.16),0,0))
-        a=K['hinge']['lowerleg01.'+sd];setq('lowerleg01.'+sd,Quaternion(Vector(a[:3]),math.radians((5.5 if P else 3.2)*si(t,2 if P else 1,p+1))))
-        setq('foot.'+sd,eul(3.5*si(t,2 if P else 1,p+1.9),0,1.5*si(t,1,p)))
+        setq('clavicle.'+sd,eul(0,-c*.9*br,0))
+        setq('upperarm01.'+sd,eul(2.6*si(t,1,p)+.6*si(t,2,p),c*(2.4*si(t,1,p+.9)-.7*br),c*2*si(t,1,p+1.6)))
+        a=K['hinge']['lowerarm01.'+sd];setq('lowerarm01.'+sd,Quaternion(Vector(a[:3]),math.radians(5.5*si(t,1,p+.6)+1.6*si(t,2,p+.2))))
+        setq('wrist.'+sd,eul(4*si(t,1,p+1.3),3*si(t,1,p+2),2*si(t,2,p)))
+        for i in range(1,6):setq(f'finger{i}-1.{sd}',eul(3.2*si(t,1,p+1.5+i*.16),0,0))
+        setq('upperleg01.'+sd,eul(2.6*si(t,1,p+.4),c*1.3*si(t,1,p+1.1),0))
+        a=K['hinge']['lowerleg01.'+sd];setq('lowerleg01.'+sd,Quaternion(Vector(a[:3]),math.radians(4.8*si(t,1,p+1)+1.2*si(t,2,p))))
+        setq('foot.'+sd,eul(3*si(t,1,p+1.7),0,0))
+    key(f)
+# ---- Fall: solved from the same joint directions, so it stays anatomically valid the whole way
+act('Fall');RD={k:Matrix(K['fall'][k]).to_quaternion() for k in keep};I=Quaternion()
+loc={k:(RD[K['par'][k]].inverted()@RD[k] if K['par'][k] else RD[k]) for k in keep}
+for f in range(0,91,10):
+    for k in keep:
+        lag={'lowerarm':.10,'lowerleg':.10,'wrist':.18,'foot':.16,'head':.08}.get(k.split('.')[0].rstrip('0123456789'),0);x=max(0,min(1,(f/90-lag)/(1-lag)));x=x*x*(3-2*x);setq(k,I.slerp(loc[k],x))
     key(f)
 arm.animation_data.action=bpy.data.actions['Idle'];S.frame_set(0);bpy.ops.object.mode_set(mode='OBJECT')
 # ---- textures: crumpled aluminised cloth, periodic
@@ -89,11 +94,9 @@ def mat(o,c,r,metal,nor=0,sc=5,two=False,orm=False):
         if orm:
             t2=nt.nodes.new('ShaderNodeTexImage');t2.image=RI;s=nt.nodes.new('ShaderNodeSeparateColor');nt.links.new(mp.outputs[0],t2.inputs[0]);nt.links.new(t2.outputs[0],s.inputs[0]);nt.links.new(s.outputs['Green'],p.inputs['Roughness']);nt.links.new(s.outputs['Blue'],p.inputs['Metallic'])
     ob=S.objects[o];ob.data.materials.clear();ob.data.materials.append(m)
-mat('Suit',(.36,.37,.40),.34,.9,.30,10,True,True);mat('Boots',(.22,.23,.26),.34,.85,.35,2,True,True);mat('Gloves',(.42,.43,.46),.5,.12,.35,9,True);mat('Trim',(.018,.018,.021),.55,0,two=True);mat('Soles',(.014,.014,.015),.8,0,two=True)
+mat('Suit',(.315,.325,.36),.34,.9,.42,10,True,True);mat('Boots',(.22,.23,.26),.34,.85,.35,2,True,True);mat('Gloves',(.075,.078,.09),.55,.25,.5,9,True);mat('Trim',(.018,.018,.021),.55,0,two=True);mat('Soles',(.014,.014,.015),.8,0,two=True)
 mat('Helmet',(.17,.185,.225),.24,.75);mat('Visor',(1.,.60,.20),.05,1);mat('Metal',(.50,.52,.56),.25,1,two=True);mat('Rubber',(.02,.02,.023),.6,.1,two=True);mat('PortRed',(.42,.025,.02),.3,.85,two=True);mat('PortBlue',(.02,.08,.40),.3,.85,two=True)
-with bpy.data.libraries.load('/home/claude/slowfall/work/seat.blend') as (a_,b_):b_.objects=['Seat']
-se=bpy.data.objects['Seat'];S.collection.objects.link(se);se.location=(.10,.20,-.405);se.scale=(.90,.88,1);se.data.materials[0].name='Seat'
-bpy.ops.wm.save_as_mainfile(filepath='sit_rigged.blend')
-bpy.ops.export_scene.gltf(filepath='master/astronaut-seated.glb',export_format='GLB',export_animation_mode='ACTIONS',export_yup=True,export_skins=True,export_force_sampling=True,export_frame_step=3)
-json.dump({nm(k):v for k,v in K['hinge'].items()},open('hinge3.json','w'))
+bpy.ops.wm.save_as_mainfile(filepath='astro_rigged.blend')
+bpy.ops.export_scene.gltf(filepath='master/astronaut.glb',export_format='GLB',export_animation_mode='ACTIONS',export_yup=True,export_skins=True,export_force_sampling=True,export_frame_step=3)
+json.dump({nm(k):v for k,v in K['hinge'].items()},open('hinge.json','w'))
 print('tris',{o.name:sum(len(p.vertices)-2 for p in o.data.polygons) for o in S.objects if o.type=='MESH'})

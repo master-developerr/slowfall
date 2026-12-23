@@ -15,7 +15,7 @@ import { Steps } from './steps.js';
 const LOOK = {
   maxPixelRatio: 2,             // sharpness ceiling on high-density screens
   minPixelRatio: 1,             // on a slow machine the page gives up effects first, and never goes below this
-  turn: .10,                    // which way he faces: 0 is straight at the visitor
+  turn: .36,                    // which way he faces: 0 is straight at the visitor
   parallax: [.55, .28],         // how far the camera drifts with the pointer, in metres
   steps: [1.7, 1.6, .75],       // seconds for each of the three scrolls: move in, dive past him, flash to white
   gap: [5, 0],                  // resting height of the rock ceiling and floor: raise the first to open the gap
@@ -28,7 +28,7 @@ const LOOK = {
 };
 /* The mountains are ray-traced offline in 4K, one image per light, and laid over matching 3D geometry (see rock.js).
    desk = landscape, port = portrait phones. Sizes in bytes drive the progress bar. */
-const FIGURE = { desk: ['assets/astronaut.glb', 3382088], port: ['assets/mobile/astronaut.glb', 1690284] }, GRAIN = ['assets/mobile/detail.webp', 498370];
+const FIGURE = { desk: ['assets/astronaut.glb', 1665196], port: ['assets/mobile/astronaut.glb', 780940] }, GRAIN = ['assets/mobile/detail.webp', 498370];
 
 /* ----------------------------------------------------------------- helpers */
 const $ = s => document.querySelector(s), root = document.documentElement;
@@ -259,14 +259,14 @@ function reflections() {
   const card = (c, k, p, w, h) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(k), side: THREE.DoubleSide })); m.position.set(...p); m.lookAt(0, 0, 0); soft.add(m); };
   card('#e6ecff', 5.5, [-5, 2.4, 4.4], 1.1, 5); card('#ffffff', 3.2, [1.2, 5.5, 3], 4.5, .7); card('#aeb9dd', 1.7, [5.6, .6, 3], .35, 6); card('#5a5f74', .5, [0, -4, 4], 9, 3);
   const hide = [world.man, dust, shards, beam, ...fogs], was = hide.map(o => o.visible); hide.forEach(o => o.visible = false); scene.add(soft); cam.update(renderer, scene); scene.remove(soft); hide.forEach((o, i) => o.visible = was[i]);
-  const env = pm.fromCubemap(rt.texture).texture; world.man.traverse(o => { if (o.isMesh) { o.material.envMap = env; o.material.envMapIntensity = { Visor: 1.25, Helmet: 1.4, Suit: 1.45, Boots: 1.4, Metal: 1.4, Seat: .35 }[o.material.name] ?? .8; } });
+  const env = pm.fromCubemap(rt.texture).texture; world.man.traverse(o => { if (o.isMesh) { o.material.envMap = env; o.material.envMapIntensity = { Visor: 1.25, Helmet: 1.4, Suit: 1.45, Boots: 1.4, Metal: 1.4 }[o.material.name] ?? .8; } });
 }
 async function load() {
   await rocks.manifest(); const first = view(); total = rocks.files(first).reduce((a, b) => a + b[1], FIGURE[phone ? 'port' : 'desk'][1] + GRAIN[1]);
   const [m, d] = await Promise.all([bytes(...FIGURE[phone ? 'port' : 'desk']).then(parse), bytes(...GRAIN).then(bitmap), rocks.load(first, bytes, parse)]);
   d.wrapS = d.wrapT = THREE.RepeatWrapping; U.uDetail.value = d;
   m.scene.traverse(o => { if (!o.isMesh) return; const n = o.material.name; o.frustumCulled = false; o.castShadow = o.receiveShadow = true;
-    weather(o.material, { rim: { Visor: .12, Helmet: .3, Suit: .34, Boots: .3, Seat: .26 }[n] ?? .22, glint: { Visor: 26, Helmet: 9, Suit: 4.5, Boots: 5, Metal: 9 }[n] ?? 0 }); if (n === 'Seat') o.material.envMapIntensity = .5;
+    weather(o.material, { rim: { Visor: .12, Helmet: .3, Suit: .34, Boots: .3 }[n] ?? .22, glint: { Visor: 26, Helmet: 9, Suit: 4.5, Boots: 5, Metal: 9 }[n] ?? 0 });
     for (const k of ['normalMap', 'roughnessMap']) if (o.material[k]) o.material[k].anisotropy = 8; if (n === 'Suit') o.material.normalScale.multiplyScalar(.62); });
   world.man.add(m.scene); mixer = new THREE.AnimationMixer(m.scene);
   mixer.clipAction(m.animations.find(a => a.name === 'Idle')).play(); body = new Body(world.man, m.scene);
@@ -280,7 +280,7 @@ async function turn() { const v = view(); if (rocks.view === v || !rocks.info) r
 /* ------------------------------------------------------------ choreography */
 const TMP = new THREE.Color(), ptr = { x: 0, y: 0, sx: 0, sy: 0 }, look = new THREE.Vector3(), M = new THREE.Matrix4(), Q = new THREE.Quaternion(), Q2 = new THREE.Quaternion(), P3 = new THREE.Vector3(), S3 = new THREE.Vector3();
 // p: 0 the opening, .4 after the first scroll, .8 after the second, 1 after the third
-const EYE = [[0, .05, 7.3], [-.52, -.16, 4.35], [0, -.05, 3.0], [0, .10, -.4]], SEE = [[0, .06, -1], [-.06, .26, 0], [0, .34, -9], [0, .5, -15]];
+const EYE = [[0, .05, 7.3], [-.52, -.14, 4.1], [0, -.05, 3.0], [0, .10, -.4]], SEE = [[0, .06, -1], [-.04, .10, 0], [0, .34, -9], [0, .5, -15]];
 const mixv = (o, L, a, b, c) => o.set(...[0, 1, 2].map(i => lerp(lerp(lerp(L[0][i], L[1][i], a), L[2][i], b), L[3][i], c)));
 const eye = new THREE.Vector3(), see = new THREE.Vector3(), SOURCE = new THREE.Vector3();
 function pose(p, t, dt) {
@@ -290,9 +290,9 @@ function pose(p, t, dt) {
   const away = .02 * a + .105 * b * b * (3 - 2 * b) + .08 * c;
   world.floor.position.set(0, -LOOK.gap[1] - 10 * away, 1.5 * away); world.floor.rotation.x = .10 * away;
   world.ceiling.position.set(0, LOOK.gap[0] + 10 * away, 1.5 * away); world.ceiling.rotation.x = -.10 * away; world.ceiling.visible = b < .96;
-  // he sits on his rock, which bobs like something floating; we pass under him on the second scroll
-  world.man.position.set((tall ? .02 : .04) + .55 * b * b, .22 + Math.sin(t * .62) * .045 + 2.0 * Math.pow(b, 1.7), 1.9 * b);
-  world.man.rotation.set(Math.sin(t * .47) * .016 + ptr.sy * .04 * rest - .22 * b, LOOK.turn + Math.sin(t * .31) * .05 + ptr.sx * .16 * rest - .42 * a - .5 * b, Math.sin(t * .39 + 1) * .018 + .10 * b);
+  // he hangs weightless, turning slowly; on the second scroll he drifts up and aside as we pass
+  world.man.position.set((tall ? 0 : .02) + (tall ? .8 : 1.25) * Math.pow(b, 1.2), .02 + Math.sin(t * .62) * .055 + 1.75 * Math.pow(b, 1.35), .9 * b);
+  world.man.rotation.set(-.10 + Math.sin(t * .47) * .045 + ptr.sy * .10 * rest + .18 * b, LOOK.turn + Math.sin(t * .31) * .12 + ptr.sx * .20 * rest - .42 * a - .5 * b, .07 + Math.sin(t * .39 + 1) * .04 - .34 * b);
   world.man.scale.setScalar(1.1); world.man.visible = p < .84; if (mixer) { mixer.update(dt); body.step(dt); }
   // camera: breathing drift and pointer parallax on top of the three moves
   const k = 1 - .7 * b, near = tall ? .55 : 1; mixv(eye, EYE, a, b, c); mixv(see, SEE, a, b, c); eye.z = (eye.z > 0 ? eye.z * lerp(fit, 1, b) + (tall ? .9 * a * (1 - b) : 0) : eye.z);

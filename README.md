@@ -1,9 +1,9 @@
 # Slowfall
 
-A Three.js landing page intro. An astronaut sits on a floating rock in a canyon of coloured light and points the way down. Three scrolls play the whole thing:
+A Three.js landing page intro. An astronaut floats weightless in a canyon of coloured light. Three scrolls play the whole thing:
 
 1. The camera moves in on him.
-2. It dives past, his rock sweeps overhead and the canyon opens towards a white light.
+2. It dives past as he drifts up and aside, and the canyon opens towards a white light.
 3. A quick fade to a plain white page, where your site starts and scrolls normally.
 
 One wheel turn, trackpad flick, swipe, arrow key or tap on "Scroll" plays one step. Scrolling up from the top of the page plays them backwards.
@@ -48,7 +48,7 @@ Phones load about 6 MB, with a lighter astronaut and fewer effects. On a slow de
 
 ## Source
 
-`source` holds the scripts that made everything. `rock2.c` shapes the landforms, `scene5.py` and `render5.py` ray-trace the layers in Blender (bpy), `pack5.py`, `mesh5.sh` and `mani.py` pack them for the web. `sit.py`, `seat.py` and `rig3.py` build the seated astronaut, his rock and the movement. They are kept for reference and contain paths from the machine they ran on.
+`source` holds the scripts that made everything. `rock2.c` shapes the landforms, `scene5.py` and `render5.py` ray-trace the layers in Blender (bpy), `pack5.py`, `mesh5.sh` and `mani.py` pack them for the web. `astronaut.py` and `rig2.py` build and rig the astronaut. A seated version of him is in the history at commit 144d424. They are kept for reference and contain paths from the machine they ran on.
 
 ## Licences
 
