@@ -1,14 +1,12 @@
 # Slowfall
 
-A Three.js landing page intro about hues, played as one unbroken shot. Seven ribbons of light, one per brand hue, stream around an astronaut floating in a canyon. Three scrolls play the whole thing:
+A Three.js landing page intro about hues, played as one unbroken shot. Seven ribbons of light, one per brand hue, stream around an astronaut floating in a canyon. One scroll plays the whole thing, in about six seconds:
 
-1. The camera swings round to him while the ribbons pour into his visor.
-2. It flies through the glass into a flowing world of liquid hues.
-3. All the hues merge into white. That white is the page, where your site starts and scrolls normally.
+- The camera swings round to him while the ribbons pour into his visor.
+- It flies through the glass into a flowing world of liquid hues.
+- All the hues merge into white. That white is the page, where your site starts and scrolls normally.
 
-Nothing stops between scrolls: the ribbons, the astronaut, the colours and the camera keep moving, and scrolling again mid-flight carries straight on.
-
-One wheel turn, trackpad flick, swipe, arrow key or tap on "Scroll" plays one step. Scrolling up from the top of the page plays them backwards.
+A wheel turn, trackpad flick, swipe, arrow key or tap on "Scroll" starts it. Scrolling back turns it round mid-flight, scrolling on again hurries it, and scrolling up from the top of the page plays it backwards.
 
 ## Run it
 
@@ -20,18 +18,18 @@ There is no build step. To go live, point Vercel, Netlify, Cloudflare Pages or G
 
 ## Add your site after the intro
 
-Put your content inside `<main id="content">` in `index.html`. It is an ordinary page that starts at the top once the third scroll has played.
+Put your content inside `<main id="content">` in `index.html`. It is an ordinary page that starts at the top once the intro has played.
 
 ## Things you may want to change
 
 | What | Where |
 |---|---|
 | Brand hues (exactly 7), colour strength, drift speed, how much the pointer turns them | `LOOK` at the top of `js/scene.js` |
-| Gap between the rocks, light beam strength, seconds per scroll (`steps`), parallax, highest and lowest sharpness | `LOOK` at the top of `js/scene.js` |
+| Gap between the rocks, light beam strength, length of the whole take (`seconds`), parallax, highest and lowest sharpness | `LOOK` at the top of `js/scene.js` |
 | Number of particles in the ribbons (`ribbons`) | `LOOK` at the top of `js/scene.js` |
 | The path of the ribbons, and the liquid world behind the visor | `js/hues.js` |
 | The camera move and the timing of every part | `pose()` in `js/scene.js` |
-| What counts as one scroll | `js/steps.js` |
+| What counts as a scroll, and the pacing of the take (`CURVE`) | `js/steps.js` |
 | How each light falls on the mountains, and the shape of the beams | `js/rock.js` |
 | How loosely the arms and legs swing, and joint limits | `js/body.js` |
 | Sound layers and levels. Sound is off until the visitor presses the button | `js/sound.js` |
@@ -46,13 +44,23 @@ They are ray-traced offline in 4K (3840 x 2160) and stored as six greyscale ligh
 
 If you change `LOOK.gap` by more than a few tenths, re-render the mountains so shapes and light still match.
 
+## The suit
+
+The fabric is simulated, not a repeated pattern. The cloth is given slightly more length than the body under it allows, so it buckles into folds, tighter at the elbows, knees, belt and straps. The result is baked with its seams, double stitching and ribbed joints into one map for the whole garment: about 2 pixels per millimetre at 4K.
+
+- `assets/suit/normal-*.jpg`: folds, seams and stitching.
+- `assets/suit/surface-*.jpg`: shadow in the folds (red), roughness (green), tone (blue).
+- `assets/suit/weave.jpg`: a fine ripstop weave that only shows up close.
+
+Computers start with the 2K set and swap in the 4K set once the page is running. Phones use 2K folds.
+
 ## Phones
 
-Phones load about 6 MB, with a lighter astronaut and fewer effects. On a slow device the page lowers its resolution to a set minimum, then turns off effects, so it does not go blurry.
+Phones load about 7 MB, with a lighter astronaut and fewer effects. On a slow device the page lowers its resolution to a set minimum, then turns off effects, so it does not go blurry.
 
 ## Source
 
-`source` holds the scripts that made everything. `rock2.c` shapes the landforms, `scene5.py` and `render5.py` ray-trace the layers in Blender (bpy), `pack5.py`, `mesh5.sh` and `mani.py` pack them for the web. `astronaut.py` and `rig2.py` build and rig the astronaut. A seated version of him is in the history at commit 144d424. They are kept for reference and contain paths from the machine they ran on.
+`source` holds the scripts that made everything. `rock2.c` shapes the landforms, `scene5.py` and `render5.py` ray-trace the layers in Blender (bpy), `pack5.py`, `mesh5.sh` and `mani.py` pack them for the web. `astronaut.py` and `rig2.py` build and rig the astronaut. `suit/` tailors his suit: `unwrap.py` cuts the panels, `prep.py` and `wrinkle.c` fold the cloth, `low.py`, `bake.c`, `ao.py` and `pack.py` make the maps, `export.py` and `tailor.mjs` write the models. A seated version of him is in the history at commit 144d424. They are kept for reference and contain paths from the machine they ran on.
 
 ## Licences
 

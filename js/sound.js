@@ -1,9 +1,9 @@
 // Film sound design, synthesised live with Web Audio. Nothing here has a note, chord, scale or beat: every layer is
 // shaped noise.
 //   opening   cave rumble, moving air, breathing inside the helmet
-//   scroll 1  a heavy swing of air as we come round to him
-//   scroll 2  through the glass: a rush, then close, muffled, inside the helmet with his breath
-//   scroll 3  one short rush of air into the white, then silence
+//   swing in  a heavy swing of air as we come round to him
+//   the glass through the glass: a rush, then close, muffled, inside the helmet with his breath
+//   white     one short rush of air into the white, then silence
 const rand = (a, b) => a + Math.random() * (b - a);
 const step = (a, b, x) => { x = Math.min(1, Math.max(0, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
 

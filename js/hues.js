@@ -39,7 +39,8 @@ export class Stream {
           float thick = mix(.050 + .045*sin(u*23. + k*9. - uT*.8), .012 + .05*w, m)*(.6 + .4*span); P += position*thick;
           vec4 v = viewMatrix*vec4(P, 1.); float d = -v.z, size = (.0046 + .0145*s.z*s.z)*px/max(d, .05);
           gl_PointSize = clamp(size, 1.5, 15.); a = min(1., size/1.5)*smoothstep(0., .07, u)*smoothstep(1., mix(.90, .985, m), u)*smoothstep(.10, .9, d);
-          a *= mix(1., .12 + .88*smoothstep(.16, .42, length(P - vis - nor*dot(P - vis, nor))), m); a *= (.62 + .38*sin(uT*1.7 + s.x*400.))*(.55 + .45*sin(u*29. - uT*1.1 + k*8.))*mix(1., .95*smoothstep(.02, .60, w) + .08, m); c = mix(hue(k + uHue)*1.5, vec3(1.), .05 + .28*s.z*s.z); gl_Position = projectionMatrix*v; }`,
+          a *= mix(1., smoothstep(.17, .40, length(P - vis - nor*dot(P - vis, nor))), m); a *= (.62 + .38*sin(uT*1.7 + s.x*400.))*(.55 + .45*sin(u*29. - uT*1.1 + k*8.))*mix(1., .95*smoothstep(.02, .60, w) + .08, m); { vec4 h = viewMatrix*vec4(vis, 1.); vec2 q = v.xy/d*-h.z - h.xy; a *= 1. - mix(.6, .93, m)*smoothstep(.46, .24, abs(q.x))*smoothstep(.02, -.14, q.y)*step(h.z - .25, v.z); }   /* never dust over the suit itself */
+          c = mix(hue(k + uHue)*1.5, vec3(1.), .05 + .28*s.z*s.z); gl_Position = projectionMatrix*v; }`,
       fragmentShader: `uniform float k; varying vec3 c; varying float a; void main(){ float r = length(gl_PointCoord - .5)*2., g = exp(-r*r*5.) - .007; vec3 o = c*max(g, 0.)*a*1.75*k; gl_FragColor = vec4(o, dot(o, vec3(2.)));   /* alpha marks what has to stay in focus */ }` }));
     this.points.frustumCulled = false; this.points.renderOrder = 3;
   }

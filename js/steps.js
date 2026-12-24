@@ -1,25 +1,35 @@
-/* Three scrolls, one unbroken take. A wheel turn, swipe or key press moves the target on by one step and a spring carries
-   the camera there, so speed is never cut: scroll again mid-flight and it simply keeps going. At rest it keeps creeping
-   forward. The third step ends on the page itself, which then scrolls normally; scrolling up from its top goes back in. */
+/* One scroll plays one unbroken take. A wheel turn, swipe, key press or tap starts it; from there it runs to the white page
+   by itself along a smooth curve, so the speed never jumps. Scrolling back turns it round mid-flight, scrolling on again
+   hurries it. It ends on the page itself, which then scrolls normally; scrolling up from its top plays it backwards. */
+// [share of the time, how far along]: a swing in, a breath beside the visor, through the glass, the hues, white
+const CURVE = [[0, 0], [.25, .29], [.38, .41], [.52, .60], [.76, .82], [.90, .93], [1, 1]];
+const TAN = (() => { const n = CURVE.length, d = [], m = []; for (let i = 0; i < n - 1; i++) d.push((CURVE[i + 1][1] - CURVE[i][1]) / (CURVE[i + 1][0] - CURVE[i][0]));
+  for (let i = 0; i < n; i++) m.push(i === 0 ? d[0] * .7 : i === n - 1 ? d[n - 2] : 2 * d[i - 1] * d[i] / (d[i - 1] + d[i])); return m; })();
+export function along(x) {                                             // monotone cubic: always forwards, no corners
+  if (x <= 0) return 0; if (x >= 1) return 1; let i = 0; while (x > CURVE[i + 1][0]) i++;
+  const [a, p] = CURVE[i], [b, q] = CURVE[i + 1], h = b - a, t = (x - a) / h, t2 = t * t, t3 = t2 * t;
+  return (2 * t3 - 3 * t2 + 1) * p + (t3 - 2 * t2 + t) * h * TAN[i] + (3 * t2 - 2 * t3) * q + (t3 - t2) * h * TAN[i + 1];
+}
+
 export class Steps {
-  constructor({ stops, seconds, calm = false, changed = () => {} }) {
-    Object.assign(this, { stops, seconds: calm ? seconds.map(() => .12) : seconds, changed, creep: calm ? 0 : .045 }); this.at = 0; this.p = 0; this.v = 0; this.still = 0; this.w = 2; this.done = false;
+  constructor({ seconds, calm = false, changed = () => {} }) {
+    Object.assign(this, { seconds: calm ? .2 : seconds, calm, changed }); this.at = 0; this.p = 0; this.v = 0; this.x = 0; this.rate = 0; this.haste = 1; this.done = false;
     this.wheel = { last: 0, sum: 0, spent: false, peak: 0 }; this.root = document.documentElement; this.lock(true); this.listen();
   }
-  get last() { return this.stops.length - 1; }
   get open() { return this.done; }                                   // the intro is over and the page scrolls by itself
-  get moving() { return Math.abs(this.stops[this.at] - this.p) > .06; }
+  get moving() { return this.at ? !this.done : this.x > 0; }
   lock(on) { this.root.classList.toggle('locked', on); }
 
   go(dir) {
-    const to = this.at + dir; if (to < 0 || to > this.last) return;
-    this.w = 2.2 / this.seconds[Math.min(this.at, to)]; this.at = to; this.still = 0; this.done = false; this.lock(true); this.changed(to);
+    const to = dir > 0 ? 1 : 0; if (to === this.at) { if (this.moving) this.haste = 1.6; return; }
+    this.at = to; this.haste = to ? 1 : 1.5; this.done = false; this.lock(true); this.changed(to);
   }
   update(dt) {
-    if (this.done) return this.p; this.still += dt; const end = this.at === this.last;
-    const goal = this.stops[this.at] + (end ? .02 : this.creep * (1 - Math.exp(-this.still / 14)));
-    for (let n = Math.ceil(dt / .008), h = dt / n; n--;) { this.v += (this.w * this.w * (goal - this.p) - 2 * this.w * this.v) * h; this.p += this.v * h; }
-    this.p = Math.min(1, Math.max(0, this.p)); if (end && this.p > .9995) { this.p = 1; this.v = 0; this.done = true; scrollTo(0, 0); this.lock(false); }
+    if (this.done || (!this.at && this.x <= 0)) { this.v = 0; return this.p; }
+    const want = (this.at ? 1 : -1) * this.haste; this.rate += (want - this.rate) * (this.calm ? 1 : 1 - Math.exp(-dt / .28));
+    this.x = Math.min(1, Math.max(0, this.x + this.rate * dt / this.seconds)); const p = along(this.x); this.v = (p - this.p) / Math.max(dt, .001); this.p = p;
+    if (this.x <= 0) this.rate = this.v = 0;
+    if (this.at && this.x >= 1) { this.p = 1; this.v = this.rate = 0; this.done = true; scrollTo(0, 0); this.lock(false); }
     return this.p;
   }
 

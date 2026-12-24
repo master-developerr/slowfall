@@ -18,7 +18,7 @@ const LOOK = {
   minPixelRatio: 1,             // on a slow machine the page gives up effects first, and never goes below this
   turn: .36,                    // which way he faces: 0 is straight at the visitor
   parallax: [.55, .28],         // how far the camera drifts with the pointer, in metres
-  steps: [1.0, 1.1, .42],       // rough seconds for each scroll to land: swing in, through the visor, hues to white
+  seconds: 5.6,                 // one scroll plays the whole take, from the opening to the white page, in this long
   ribbons: 42000,               // particles in the seven ribbons of light
   gap: [5, 0],                  // resting height of the rock ceiling and floor: raise the first to open the gap
   rays: 1,                      // strength of the light rays in the opening
@@ -30,7 +30,10 @@ const LOOK = {
 };
 /* The mountains are ray-traced offline in 4K, one image per light, and laid over matching 3D geometry (see rock.js).
    desk = landscape, port = portrait phones. Sizes in bytes drive the progress bar. */
-const FIGURE = { desk: ['assets/astronaut.glb', 1665196], port: ['assets/mobile/astronaut.glb', 780940] }, GRAIN = ['assets/mobile/detail.webp', 498370];
+const phone = matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 600;
+const FIGURE = { desk: ['assets/astronaut.glb', 1580744], port: ['assets/mobile/astronaut.glb', 913732] }, GRAIN = ['assets/mobile/detail.webp', 498370];
+// the suit: one unique map for the whole garment. normal = folds, seams and stitching; surface = shadow in the folds, roughness, tone
+const SUIT = { normal: ['assets/suit/normal-2k.jpg', 1055616], surface: phone ? ['assets/suit/surface-1k.jpg', 273150] : ['assets/suit/surface-2k.jpg', 739149], weave: ['assets/suit/weave.jpg', 290972] }, SUIT4K = { normal: ['assets/suit/normal-4k.jpg', 3198188], surface: ['assets/suit/surface-4k.jpg', 1728812] };
 
 /* ----------------------------------------------------------------- helpers */
 const $ = s => document.querySelector(s), root = document.documentElement;
@@ -38,7 +41,6 @@ const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), lerp = (a, b, t)
 const step = (a, b, x) => { x = clamp((x - a) / (b - a)); return x * x * (3 - 2 * x); };
 let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const phone = matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 600;
 root.classList.toggle('phone', phone);
 
 /* ---------------------------------------------------------------- renderer */
@@ -71,10 +73,11 @@ vec3 mist(vec3 d){
 }`;
 
 /* ------------------------------------------------- material: mist + detail */
-function weather(mat, { rock = 0, rim = 0, glint = 0, port = false, scale = 1, unit = 1, air = [6.5, 17] } = {}) {
+const suit = { uSurface: { value: null }, uWeave: { value: null } };
+function weather(mat, { rock = 0, rim = 0, glint = 0, port = false, cloth = 0, scale = 1, unit = 1, air = [6.5, 17] } = {}) {
   mat.fog = false;
   mat.onBeforeCompile = s => {
-    Object.assign(s.uniforms, U);
+    Object.assign(s.uniforms, U, cloth ? suit : {});
     s.vertexShader = s.vertexShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vW; varying vec3 vO; varying vec3 vON;`)
       .replace('#include <project_vertex>', /* glsl */`#include <project_vertex>
@@ -101,6 +104,16 @@ function weather(mat, { rock = 0, rim = 0, glint = 0, port = false, scale = 1, u
         float f = 1. - exp(-max(0., dist - 5.5)*.052*(1. + .7*smoothstep(1., -3.5, vW.y)));
         gl_FragColor.rgb = mix(gl_FragColor.rgb, mist(vd), clamp(f, 0., 1.));
         gl_FragColor.a = 1.;`);
+    if (cloth) {     // tailored fabric: baked folds and seams, a fine ripstop weave up close, and no sparkle at any distance
+      s.fragmentShader = s.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform sampler2D uSurface, uWeave; vec3 sf = vec3(1., .5, 1.);')
+        .replace('#include <map_fragment>', `#include <map_fragment>\n${cloth > 1 ? 'sf = texture2D(uSurface, vNormalMapUv).xyz; diffuseColor.rgb *= sf.z*mix(.42, 1., sf.x);' : ''}`)
+        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\nroughnessFactor += (sf.y - .5)*.9;`)
+        .replace('#include <normal_fragment_maps>', /* glsl */`#include <normal_fragment_maps>
+          ${cloth > 1 ? 'vec2 wv = texture2D(uWeave, vNormalMapUv*40.).xy*2. - 1.; normal = normalize(normal + (tbn[0]*wv.x + tbn[1]*wv.y)*.30);' : ''}
+          vec3 nx = dFdx(normal), ny = dFdy(normal); roughnessFactor = min(1., sqrt(roughnessFactor*roughnessFactor + min(.22, .55*(dot(nx, nx) + dot(ny, ny)))));`)
+        .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= sf.x; reflectedLight.indirectSpecular *= mix(.35, 1., sf.x*sf.x);');
+    }
     if (rock) {
       s.fragmentShader = s.fragmentShader
         .replace('#include <map_fragment>', /* glsl */`#include <map_fragment>
@@ -118,7 +131,7 @@ function weather(mat, { rock = 0, rim = 0, glint = 0, port = false, scale = 1, u
           normal = normalize(normal - normalMatrix*go*${rock.toFixed(2)}*mix(.5, 1., nearK));`);
     }
   };
-  mat.customProgramCacheKey = () => [rock, rim, glint, port, scale, unit, air].join();
+  mat.customProgramCacheKey = () => [rock, rim, glint, port, cloth, scale, unit, air].join();
   return mat;
 }
 
@@ -266,29 +279,35 @@ const bitmap = async b => { const t = new THREE.Texture(await createImageBitmap(
 const world = { floor: new THREE.Group(), ceiling: new THREE.Group(), man: new THREE.Group() };
 scene.add(world.floor, world.ceiling, world.man);
 const rocks = new Rocks({ floor: world.floor, ceil: world.ceiling, air: AIR, U, rays: rays.u, gap: LOOK.gap, renderer, phone });
-let mixer, body, visor, helmet, glass;
+let mixer, body, fabric, visor, helmet, glass;
 // photograph the real cave once from where he floats, and use it as the reflection on visor, helmet and suit
 function reflections() {
   const rt = new THREE.WebGLCubeRenderTarget(phone ? 256 : 512, { type: THREE.HalfFloatType }), cam = new THREE.CubeCamera(.1, 90, rt), soft = new THREE.Group(), pm = new THREE.PMREMGenerator(renderer);
   const card = (c, k, p, w, h) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(k), side: THREE.DoubleSide })); m.position.set(...p); m.lookAt(0, 0, 0); soft.add(m); };
   card('#e6ecff', 5.5, [-5, 2.4, 4.4], 1.1, 5); card('#ffffff', 3.2, [1.2, 5.5, 3], 4.5, .7); card('#aeb9dd', 1.7, [5.6, .6, 3], .35, 6); card('#5a5f74', .5, [0, -4, 4], 9, 3);
   const hide = [world.man, dust, shards, stream.points, beam, ...fogs], was = hide.map(o => o.visible); hide.forEach(o => o.visible = false); scene.add(soft); cam.update(renderer, scene); scene.remove(soft); hide.forEach((o, i) => o.visible = was[i]);
-  const env = pm.fromCubemap(rt.texture).texture; world.man.traverse(o => { if (o.isMesh) { o.material.envMap = env; o.material.envMapIntensity = { Visor: 1.25, Helmet: 1.4, Suit: 1.45, Boots: 1.4, Metal: 1.4 }[o.material.name] ?? .8; } });
+  const env = pm.fromCubemap(rt.texture).texture; world.man.traverse(o => { if (o.isMesh) { o.material.envMap = env; o.material.envMapIntensity = { Visor: 1.25, Helmet: 1.4, Suit: 1.15, Boots: 1.1, Metal: 1.4 }[o.material.name] ?? .8; } });
 }
 async function load() {
-  await rocks.manifest(); const first = view(); total = rocks.files(first).reduce((a, b) => a + b[1], FIGURE[phone ? 'port' : 'desk'][1] + GRAIN[1]);
-  const [m, d] = await Promise.all([bytes(...FIGURE[phone ? 'port' : 'desk']).then(parse), bytes(...GRAIN).then(bitmap), rocks.load(first, bytes, parse)]);
-  d.wrapS = d.wrapT = THREE.RepeatWrapping; U.uDetail.value = d;
+  await rocks.manifest(); const first = view(); total = rocks.files(first).reduce((a, b) => a + b[1], FIGURE[phone ? 'port' : 'desk'][1] + GRAIN[1] + SUIT.normal[1] + SUIT.surface[1] + SUIT.weave[1]);
+  const jpg = async f => { const t = await rocks.image(await bytes(...f), 'image/jpeg'); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = Math.min(phone ? 4 : 12, renderer.capabilities.getMaxAnisotropy()); return t; };
+  const [m, d, cut, surface, weave] = await Promise.all([bytes(...FIGURE[phone ? 'port' : 'desk']).then(parse), bytes(...GRAIN).then(bitmap), jpg(SUIT.normal), jpg(SUIT.surface), jpg(SUIT.weave), rocks.load(first, bytes, parse)]);
+  d.wrapS = d.wrapT = THREE.RepeatWrapping; U.uDetail.value = d; suit.uSurface.value = surface; suit.uWeave.value = weave;
   m.scene.traverse(o => { if (!o.isMesh) return; const n = o.material.name; o.frustumCulled = false; o.castShadow = o.receiveShadow = true;
-    weather(o.material, { rim: { Visor: .12, Helmet: .3, Suit: .34, Boots: .3 }[n] ?? .22, glint: { Visor: 26, Helmet: 9, Suit: 4.5, Boots: 5, Metal: 9 }[n] ?? 0, port: n === 'Visor' }); if (n === 'Visor') visor = o; if (n === 'Helmet') helmet = o;
-    for (const k of ['normalMap', 'roughnessMap']) if (o.material[k]) o.material[k].anisotropy = 8; if (n === 'Suit') o.material.normalScale.multiplyScalar(.62); });
+    weather(o.material, { rim: { Visor: .12, Helmet: .3, Suit: .22, Boots: .25 }[n] ?? .22, glint: { Visor: 26, Helmet: 9, Suit: 3, Boots: 3, Metal: 9 }[n] ?? 0, port: n === 'Visor', cloth: { Suit: 2, Boots: 1, Gloves: 1 }[n] ?? 0 }); if (n === 'Visor') visor = o; if (n === 'Helmet') helmet = o;
+    if (n === 'Suit') { o.material.normalMap = cut; o.material.normalScale.set(1, 1); fabric = o.material; }
+    if (n === 'Boots' || n === 'Gloves') { const w = weave.clone(); w.repeat.setScalar(n === 'Boots' ? 9 : 34); o.material.normalMap = w; o.material.normalScale.setScalar(.35); } });
   world.man.add(m.scene); mixer = new THREE.AnimationMixer(m.scene);
   mixer.clipAction(m.animations.find(a => a.name === 'Idle')).play(); body = new Body(world.man, m.scene);
   mixer.update(0); m.scene.updateMatrixWorld(true); const mid = o => { const v = new THREE.Vector3(), c = new THREE.Vector3(), n = o.geometry.attributes.position.count, st = Math.ceil(n / 400); let k = 0; for (let i = 0; i < n; i += st, k++) c.add(o.getVertexPosition(i, v).applyMatrix4(o.matrixWorld)); return c.divideScalar(k); };
   { const head = m.scene.getObjectByName('head'), g = mid(visor), n = g.clone().sub(mid(helmet)).normalize(); g.addScaledVector(n, .035); glass = { head, at: head.worldToLocal(g.clone()), to: head.worldToLocal(g.clone().add(n)), p: new THREE.Vector3(), n: new THREE.Vector3() }; }
 }
 // once the page is live, bring in the full 4K layers
-const sharpen = () => phone || navigator.connection?.saveData ? null : rocks.sharpen(rocks.view, bytes).catch(() => { /* the first set stays */ });
+const sharpen = () => phone || navigator.connection?.saveData ? null : finer().then(() => rocks.sharpen(rocks.view, bytes)).catch(() => { /* the first set stays */ });
+async function finer() {
+  if (!SUIT4K.normal || renderer.capabilities.maxTextureSize < 4096) return; const want = { ...SUIT4K }; SUIT4K.normal = null;
+  for (const k of ['normal', 'surface']) { const t = await rocks.image(await bytes(...want[k]), 'image/jpeg'); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = Math.min(12, renderer.capabilities.getMaxAnisotropy()); renderer.initTexture(t); const old = k === 'normal' ? fabric.normalMap : suit.uSurface.value; if (k === 'normal') fabric.normalMap = t; else suit.uSurface.value = t; old.dispose(); await new Promise(r => setTimeout(r, 120)); }
+}
 // landscape and portrait have their own renders: turning a phone fetches the other one the first time
 const view = () => innerWidth < innerHeight ? 'port' : 'desk';
 async function turn() { const v = view(); if (rocks.view === v || !rocks.info) return; if (!rocks.show(v)) { try { await rocks.load(v, bytes, parse); } catch (e) { return; } rocks.show(view()) || 0; } if (live) sharpen(); }
@@ -315,7 +334,7 @@ function pose(p, t, dt) {
   const fov = (tall ? 44 : 34) + 16 * sd; if (Math.abs(camera.fov - fov) > .01) { camera.fov = fov; camera.updateProjectionMatrix(); } camera.updateMatrixWorld();
   // the visor opens into the world of hues; both sides of the glass draw the same picture
   const far = eye.distanceTo(G), size = .13 / Math.max(.02, far) / (2 * Math.tan(fov * Math.PI / 360)); P3.copy(G).project(camera); const cen = 1 - step(.5, 1, sd);
-  U.uPort.value.set(P3.x * .5 * camera.aspect * cen, P3.y * .5 * cen, lerp(clamp(.62 / size, 1, 9), 1, step(.35, .95, sd)), U.uPort.value.w); U.uEnter.value = .86 * step(.45, 1, a) + .14 * step(0, .45, sd); U.uFlow.value = 3.2 * sb + 2.4 * c * c; U.uMerge.value = c;
+  U.uPort.value.set(P3.x * .5 * camera.aspect * cen, P3.y * .5 * cen, lerp(clamp(.62 / size, 1, 3.6), 1, step(.35, .95, sd)), U.uPort.value.w); U.uEnter.value = .86 * step(.45, 1, a) + .14 * step(0, .45, sd); U.uFlow.value = 3.2 * sb + 2.4 * c * c; U.uMerge.value = c;
   lens.u.inside.value = sd < .6 ? 0 : 1 - step(.15, .30, far); const within = lens.u.inside.value > .999; scene.visible = !within;
   // the ribbons run for ever, quicken with the scroll and pour through the glass
   stream.u.man.value.copy(world.man.position); stream.u.vis.value.copy(G); stream.u.nor.value.copy(N); stream.u.span.value = tall ? .60 : 1; stream.u.push.value = .55 * sa + .5 * sb; stream.u.pour.value = step(.12, 1, a); stream.u.k.value = 1 - step(.7, 1, dive);
@@ -336,7 +355,7 @@ function pose(p, t, dt) {
 
 /* -------------------------------------------------------------------- loop */
 const score = new Score(); let p = 0, last = 0, clock = 0, slow = 0, count = 0, live = false;
-const steps = new Steps({ stops: [0, .36, .8, 1], seconds: LOOK.steps, calm, changed: n => { root.classList.toggle('moving', n > 0); } });
+const steps = new Steps({ seconds: LOOK.seconds, calm, changed: n => { root.classList.toggle('moving', n > 0); } });
 function frame(now) {
   if (!live) return; requestAnimationFrame(frame);
   const raw = (now - last) / 1000; last = now; const dt = clamp(raw, 0, .05); clock += dt;
@@ -373,7 +392,7 @@ if (new URLSearchParams(location.search).has('steps')) window.steps = steps;   /
 const still = new URLSearchParams(location.search).has('still');   // ?still: no loop, frames on request
 load().then(async () => {
   rocks.show(view()); resize(); pose(0, 0, 0); reflections(); pose(p, 0, 0);
-  if (still) { window.shot = (q, t = 3) => { ptr.sx = ptr.sy = 0; steps.v = steps.stops.some(s => q >= s && q < s + .05) ? 0 : .3; pose(q, t, 0); mixer.setTime(t); pose(q, t, 0); composer.render(.016); }; window.dbg = { scene, camera, world, U, renderer, pose, body: () => body, rays, rocks, sharpen, composer, steps }; root.classList.add('ready'); return; }
+  if (still) { window.shot = (q, t = 3) => { ptr.sx = ptr.sy = 0; steps.v = q > .34 && q < .42 ? .04 : .3; pose(q, t, 0); mixer.setTime(t); pose(q, t, 0); composer.render(.016); }; window.dbg = { scene, camera, world, U, renderer, pose, body: () => body, rays, rocks, sharpen, composer, steps }; root.classList.add('ready'); return; }
   try { await renderer.compileAsync(scene, camera); } catch (e) { /* compiles on first draw instead */ }
   root.classList.add('ready'); live = true; last = performance.now(); requestAnimationFrame(frame); setTimeout(sharpen, 900);
 }).catch(e => { console.error(e); $('#load span').textContent = 'The scene could not load. Reload to try again.'; });

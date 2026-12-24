@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Slowfall</title>
-<meta name="claude:search" content="A cinematic scroll-driven 3D landing page intro built with Three.js, about hues. Seven ribbons of coloured light stream around an astronaut floating in a canyon. Three scrolls play one unbroken shot: the ribbons pour into his gold visor, the camera flies through the glass into a flowing world of liquid colour, and all the hues merge into a plain white page where the site begins.">
+<meta name="claude:search" content="A cinematic scroll-driven 3D landing page intro built with Three.js, about hues. Seven ribbons of coloured light stream around an astronaut floating in a canyon. A single scroll plays one unbroken shot: the ribbons pour into his gold visor, the camera flies through the glass into a flowing world of liquid colour, and all the hues merge into a plain white page where the site begins.">
 <meta name="description" content="Seven ribbons of light, one astronaut, one unbroken shot into white.">
 <style>
 :root{color-scheme:dark;--ink:#f1eff6;--soft:rgba(241,239,246,.74);--ground:#101116}
 *{box-sizing:border-box}
 html{background:var(--ground)}
 body{margin:0;color:var(--ink);font:500 15px/1.4 "Geist","Helvetica Neue",Arial,sans-serif;overflow-x:clip}
-/* the scene covers the screen until the third scroll, then steps aside for the page */
+/* the scene covers the screen until the intro has played, then steps aside for the page */
 #stage{position:fixed;z-index:1;left:0;top:0;width:100%;height:100vh;height:100lvh;display:block;opacity:0;transition:opacity 1.8s ease}
 .ready #stage{opacity:1}
 html.locked,.locked body{overflow:hidden;overscroll-behavior:none}.locked #stage,.locked .ui{touch-action:none}
